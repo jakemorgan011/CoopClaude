@@ -144,6 +144,7 @@ function M.resolve(id)
   pcall(api.nvim_buf_del_extmark, buf, ns, entry.mark)
   tracked[id] = nil
   events.emit('comment_removed', { id = id, resolved = true, file = api.nvim_buf_get_name(buf) })
+  pcall(require('coop').request_autosave, buf)
   return true
 end
 

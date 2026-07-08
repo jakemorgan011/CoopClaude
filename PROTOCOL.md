@@ -93,9 +93,11 @@ and never write `@claude` comments yourself.
 
 ## Running code / saving
 
-The buffer lives in nvim's memory until saved. Before you run tests or execute
-the file, `coop save` first — otherwise you're running the stale disk version.
-If save fails with a conflict, tell the user; never force it.
+Autosave is on: the buffer flushes to disk ~1.5s after any edit settles, so
+the disk is usually fresh. Still run `coop save` right before executing tests
+or the file — it forces the flush instead of racing the debounce. If a save
+fails with a conflict (or you see an `autosave_failed` event), tell the user;
+never force a write.
 
 ## Etiquette
 

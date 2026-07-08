@@ -12,6 +12,44 @@ local M = {
 
 local augroup = nil
 local checktime_timer = nil
+local autosaving = false
+
+local function save_buf(buf)
+  if not config.get().autosave.enabled then
+    return
+  end
+  if not (api.nvim_buf_is_valid(buf) and M.attached[buf]) then
+    return
+  end
+  if not vim.bo[buf].modified or api.nvim_buf_get_name(buf) == '' then
+    return
+  end
+  autosaving = true
+  local ok, err = pcall(api.nvim_buf_call, buf, function()
+    vim.cmd('silent keepalt noautocmd write')
+  end)
+  autosaving = false
+  if not ok then
+    require('coop.events').emit('autosave_failed', {
+      file = api.nvim_buf_get_name(buf),
+      error = tostring(err),
+    })
+  end
+end
+
+function M.request_autosave(buf)
+  local entry = M.attached[buf]
+  if not entry then
+    return
+  end
+  if not entry.save_timer then
+    entry.save_timer = util.uv.new_timer()
+  end
+  entry.save_timer:stop()
+  entry.save_timer:start(config.get().autosave.debounce_ms, 0, vim.schedule_wrap(function()
+    save_buf(buf)
+  end))
+end
 
 local function define_highlights()
   local hl = api.nvim_set_hl
@@ -73,6 +111,7 @@ local function note_user_change(buf, tick, first, last)
   p.first = math.min(p.first, first)
   p.last = math.max(p.last, last)
   entry.pending = p
+  M.request_autosave(buf)
   if not entry.debounce then
     entry.debounce = util.uv.new_timer()
   end
@@ -215,8 +254,17 @@ function M.ensure_started()
   api.nvim_create_autocmd('BufWritePost', {
     group = augroup,
     callback = function(ev)
-      if M.attached[ev.buf] then
+      if M.attached[ev.buf] and not autosaving then
         events().emit('saved', { file = api.nvim_buf_get_name(ev.buf) })
+      end
+    end,
+  })
+
+  api.nvim_create_autocmd({ 'FocusLost', 'BufLeave' }, {
+    group = augroup,
+    callback = function(ev)
+      if M.attached[ev.buf] then
+        save_buf(ev.buf)
       end
     end,
   })
@@ -278,6 +326,9 @@ function M.stop()
   for buf, entry in pairs(M.attached) do
     if entry.debounce then
       entry.debounce:stop()
+    end
+    if entry.save_timer then
+      entry.save_timer:stop()
     end
     require('coop.comments').drop_buf(buf)
   end

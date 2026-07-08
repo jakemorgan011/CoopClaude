@@ -90,10 +90,14 @@ contract the agent follows.
 ```lua
 require('coop').setup({
   typing = {
-    cps = 18,                -- typing speed, chars/sec
+    cps = 45,                -- typing speed, chars/sec
     jitter = 0.4,            -- per-char randomness
-    newline_pause_ms = 260,  -- breath at end of line
+    newline_pause_ms = 105,  -- breath at end of line
     highlight_ms = 450,      -- red flash before a replace/delete
+  },
+  autosave = {
+    enabled = true,          -- flush buffer to disk after edits settle
+    debounce_ms = 1500,      -- (also saves on FocusLost/BufLeave)
   },
   popup = { enabled = true, show_done_ms = 1200 },
   comment_tag = '@claude',

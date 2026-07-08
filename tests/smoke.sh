@@ -83,6 +83,10 @@ wait_for 25 '"type":"op_done"' "\"id\":\"$OP\"" && ok "insert op_done" || bad "i
 LN=$("$COOP" buffer | awk '/function M.farewell/ {print $1; exit}')
 [ "$LN" = "7" ] && ok "insert landed before old line 6" || bad "insert position off (line $LN)"
 
+echo "-- autosave (no explicit coop save)"
+sleep 2.5
+grep -q 'farewell' "$FILE" && ok "autosave flushed claude edit to disk" || bad "autosave did not flush"
+
 echo "-- user comment -> event -> resolve"
 nvim --server "$SOCK" --remote-expr "appendbufline(bufnr('sample.lua'), 4, '  -- @claude: also print a smiley')" >/dev/null
 wait_for 10 '"type":"comment_added"' && ok "comment_added event" || bad "comment_added: $EV"

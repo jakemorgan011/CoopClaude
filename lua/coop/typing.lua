@@ -99,6 +99,7 @@ local function finish(op)
   events.emit('op_done', { id = op.id, note = op.note, file = op_file(op) })
   indicator.finish('done', op.note)
   cleanup(op)
+  pcall(require('coop').request_autosave, op.buf)
   active = nil
   schedule(300)
 end
@@ -107,6 +108,9 @@ local function fail(op, reason)
   events.emit('op_failed', { id = op.id, note = op.note, reason = reason, file = op_file(op) })
   indicator.finish('failed', reason)
   cleanup(op)
+  if op.first_edit_done then
+    pcall(require('coop').request_autosave, op.buf)
+  end
   if active == op then
     active = nil
   end

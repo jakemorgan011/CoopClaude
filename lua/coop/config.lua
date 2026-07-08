@@ -2,14 +2,18 @@ local M = {}
 
 M.defaults = {
   typing = {
-    cps = 18,
+    cps = 45,
     jitter = 0.4,
-    newline_pause_ms = 260,
-    word_pause_ms = 130,
+    newline_pause_ms = 105,
+    word_pause_ms = 50,
     word_pause_chance = 0.08,
-    think_pause_ms = 650,
+    think_pause_ms = 260,
     think_chance = 0.02,
     highlight_ms = 450,
+  },
+  autosave = {
+    enabled = true,
+    debounce_ms = 1500,
   },
   popup = {
     enabled = true,
