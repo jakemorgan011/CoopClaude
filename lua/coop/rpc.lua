@@ -108,34 +108,9 @@ function handlers.attach(args)
   return { ok = true, file = vim.api.nvim_buf_get_name(buf) }
 end
 
-local typing_keys = {
-  cps = true,
-  jitter = true,
-  newline_pause_ms = true,
-  word_pause_ms = true,
-  word_pause_chance = true,
-  think_pause_ms = true,
-  think_chance = true,
-  highlight_ms = true,
-}
-
 function handlers.config(args)
-  local config = require('coop.config')
-  local patch = {}
-  for k, v in pairs(args) do
-    local val = tonumber(v)
-    if val == nil then
-      val = v
-    end
-    if typing_keys[k] then
-      patch.typing = patch.typing or {}
-      patch.typing[k] = val
-    else
-      patch[k] = val
-    end
-  end
-  config.set(patch)
-  return { ok = true, typing = config.get().typing }
+  local opts = require('coop.config').apply_kv(args)
+  return { ok = true, typing = opts.typing, autosave = opts.autosave }
 end
 
 function M.call(b64)

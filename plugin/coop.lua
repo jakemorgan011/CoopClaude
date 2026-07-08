@@ -49,6 +49,20 @@ vim.api.nvim_create_user_command('CoopStatus', function()
   vim.notify(table.concat(lines, '\n'))
 end, {})
 
+vim.api.nvim_create_user_command('CoopConfig', function(cmd_opts)
+  local kv = {}
+  for _, arg in ipairs(cmd_opts.fargs) do
+    local k, v = arg:match('^([^=]+)=(.*)$')
+    if not k then
+      vim.notify('coop: expected key=value, got ' .. arg, vim.log.levels.WARN)
+      return
+    end
+    kv[k] = v
+  end
+  local opts = require('coop.config').apply_kv(kv)
+  vim.notify(('coop: cps=%s autosave=%s'):format(opts.typing.cps, tostring(opts.autosave.enabled)))
+end, { nargs = '+' })
+
 vim.api.nvim_create_user_command('CoopClaude', function(cmd_opts)
   coop().ensure_started()
   local bin = plugin_root() .. '/bin'

@@ -35,4 +35,45 @@ function M.get()
   return M.opts
 end
 
+local typing_keys = {
+  cps = true,
+  jitter = true,
+  newline_pause_ms = true,
+  word_pause_ms = true,
+  word_pause_chance = true,
+  think_pause_ms = true,
+  think_chance = true,
+  highlight_ms = true,
+}
+
+function M.apply_kv(kv)
+  local patch = {}
+  for k, v in pairs(kv) do
+    local val = tonumber(v)
+    if val == nil then
+      if v == 'true' then
+        val = true
+      elseif v == 'false' then
+        val = false
+      else
+        val = v
+      end
+    end
+    if typing_keys[k] then
+      patch.typing = patch.typing or {}
+      patch.typing[k] = val
+    elseif k == 'autosave' then
+      patch.autosave = { enabled = val }
+    elseif k == 'autosave_debounce_ms' then
+      patch.autosave = { debounce_ms = val }
+    elseif k == 'popup' then
+      patch.popup = { enabled = val }
+    else
+      patch[k] = val
+    end
+  end
+  M.set(patch)
+  return M.opts
+end
+
 return M

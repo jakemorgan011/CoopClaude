@@ -81,6 +81,8 @@ If you type in insert mode near where Claude is typing, it pauses. If you edit
 the exact region it's writing, its op cancels and it re-reads.
 
 Commands: `:CoopStart` `:CoopStop` `:CoopStatus` `:CoopAttach` `:CoopClaude`
+`:CoopConfig cps=60` (live tuning — same keys as `coop config`, plus
+`autosave=false`, `popup=false`)
 
 Claude-side CLI: `coop help` — and `PROTOCOL.md` / `coop brief` is the
 contract the agent follows.
