@@ -1,0 +1,145 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+WORK="${TMPDIR:-/tmp}/coop-smoke-$$"
+SOCK="$WORK/nvim.sock"
+FILE="$WORK/sample.lua"
+export COOP_ROOT="$ROOT"
+export COOP_NVIM="$SOCK"
+COOP="$ROOT/bin/coop"
+
+PASS=0
+FAIL=0
+NVIM_PID=""
+EV=""
+
+ok()  { PASS=$((PASS+1)); echo "  ok: $1"; }
+bad() { FAIL=$((FAIL+1)); echo "FAIL: $1"; }
+
+cleanup() {
+  [ -n "$NVIM_PID" ] && kill "$NVIM_PID" 2>/dev/null
+  rm -rf "$WORK"
+}
+trap cleanup EXIT
+
+op_id() { grep -o '"op":"op[0-9]*"' | head -1 | cut -d'"' -f4; }
+
+wait_for() { # secs pat1 [pat2: same-line refinement]
+  local secs="$1" p1="$2" p2="${3:-}" chunk
+  local deadline=$((SECONDS + secs))
+  EV=""
+  while :; do
+    chunk=$("$COOP" wait -t 2)
+    EV+="$chunk"$'\n'
+    if [ -n "$p2" ]; then
+      if echo "$EV" | grep "$p1" | grep -q "$p2"; then return 0; fi
+    else
+      if echo "$EV" | grep -q "$p1"; then return 0; fi
+    fi
+    if [ "$SECONDS" -ge "$deadline" ]; then return 1; fi
+  done
+}
+
+mkdir -p "$WORK"
+cat > "$FILE" <<'EOF'
+local M = {}
+
+function M.greet(name)
+  print('hello ' .. name)
+end
+
+return M
+EOF
+
+nvim --headless --listen "$SOCK" -u NORC --noplugin -i NONE \
+  -c "luafile $ROOT/tests/minimal_init.lua" "$FILE" &
+NVIM_PID=$!
+
+for _ in $(seq 1 50); do
+  if "$COOP" ping >/dev/null 2>&1; then break; fi
+  sleep 0.2
+done
+"$COOP" ping >/dev/null 2>&1 && ok "server up + ping" || bad "server never came up"
+
+echo "-- status / attach"
+STATUS=$("$COOP" status)
+echo "$STATUS" | grep -q '"ok":true' && ok "status ok" || bad "status ok: $STATUS"
+echo "$STATUS" | grep -q 'sample.lua' && ok "auto-attached sample.lua" || bad "auto-attach: $STATUS"
+
+"$COOP" skip
+
+echo "-- insert op"
+OP=$("$COOP" insert --line 6 --note "adding farewell" <<'EOF' | op_id
+
+function M.farewell(name)
+  print('bye ' .. name)
+end
+EOF
+)
+[ -n "$OP" ] && ok "insert queued ($OP)" || bad "insert not queued"
+wait_for 25 '"type":"op_done"' "\"id\":\"$OP\"" && ok "insert op_done" || bad "insert op_done: $EV"
+"$COOP" buffer | grep -q 'farewell' && ok "inserted text present" || bad "inserted text missing"
+LN=$("$COOP" buffer | awk '/function M.farewell/ {print $1; exit}')
+[ "$LN" = "7" ] && ok "insert landed before old line 6" || bad "insert position off (line $LN)"
+
+echo "-- user comment -> event -> resolve"
+nvim --server "$SOCK" --remote-expr "appendbufline(bufnr('sample.lua'), 4, '  -- @claude: also print a smiley')" >/dev/null
+wait_for 10 '"type":"comment_added"' && ok "comment_added event" || bad "comment_added: $EV"
+CID=$(echo "$EV" | grep '"type":"comment_added"' | grep -o '"id":"c[0-9]*"' | head -1 | cut -d'"' -f4)
+[ -n "$CID" ] || CID=c1
+"$COOP" comments | grep -q 'smiley' && ok "comment listed" || bad "comment not listed"
+"$COOP" resolve "$CID" | grep -q '"ok":true' && ok "resolve ok" || bad "resolve failed"
+"$COOP" buffer | grep -q '@claude' && bad "comment still in buffer" || ok "comment removed from buffer"
+
+echo "-- replace op with expect guard"
+"$COOP" skip
+OP=$("$COOP" replace --start 4 --end 4 --note "smiley greeting" --expect "print('hello ' .. name)" <<'EOF' | op_id
+  print('hello ' .. name .. ' :3')
+EOF
+)
+wait_for 25 '"type":"op_done"' "\"id\":\"$OP\"" && ok "replace op_done" || bad "replace op_done: $EV"
+"$COOP" buffer | grep -q ':3' && ok "replaced text present" || bad "replaced text missing"
+
+echo "-- expect mismatch fails safely"
+"$COOP" skip
+OP=$("$COOP" replace --start 1 --end 1 --note "should fail" --expect "this line does not exist" <<'EOF' | op_id
+nope
+EOF
+)
+wait_for 15 '"type":"op_failed"' "\"id\":\"$OP\"" && ok "expect mismatch -> op_failed" || bad "expect mismatch: $EV"
+"$COOP" buffer | grep -q 'nope' && bad "mismatch op still applied" || ok "mismatch op not applied"
+
+echo "-- append + delete ops"
+"$COOP" skip
+OP=$("$COOP" append --note "scratch line" <<'EOF' | op_id
+-- temporary scratch
+EOF
+)
+wait_for 25 '"type":"op_done"' "\"id\":\"$OP\"" || bad "append op_done: $EV"
+LINE=$("$COOP" buffer | awk '/temporary scratch/ {print $1; exit}')
+if [ -n "$LINE" ]; then
+  ok "append landed (line $LINE)"
+  OP=$("$COOP" delete --start "$LINE" --end "$LINE" --note "cleanup" | op_id)
+  wait_for 15 '"type":"op_done"' "\"id\":\"$OP\"" || bad "delete op_done: $EV"
+  "$COOP" buffer | grep -q 'temporary scratch' && bad "delete op failed" || ok "delete op removed line"
+else
+  bad "append text missing"
+fi
+
+echo "-- user edit -> buffer_changed event"
+"$COOP" skip
+nvim --server "$SOCK" --remote-expr "setbufline(bufnr('sample.lua'), 1, 'local M = {} -- module table')" >/dev/null
+wait_for 10 '"type":"buffer_changed"' && ok "buffer_changed event" || bad "buffer_changed: $EV"
+
+echo "-- save"
+"$COOP" save | grep -q '"ok":true' && ok "save ok" || bad "save failed"
+grep -q 'farewell' "$FILE" && ok "saved to disk" || bad "disk file stale"
+
+echo
+echo "-- final buffer:"
+"$COOP" buffer
+
+echo
+echo "passed $PASS, failed $FAIL"
+[ "$FAIL" -eq 0 ]

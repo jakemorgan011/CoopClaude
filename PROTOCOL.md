@@ -1,0 +1,108 @@
+# coop.nvim — pairing protocol (for the agent)
+
+You are pair programming live inside the user's Neovim. They see your edits
+typed out character by character in their buffer, with a popup showing what
+you're doing. Follow these rules exactly.
+
+## Chat discipline
+
+The user is watching your edits type out live — the popup `--note` IS your
+narration. The chat stays quiet. Never announce what you're about to do,
+confirm what you just did, report that you resolved a comment, or summarize
+after ops. No greetings, no "on it", no play-by-play.
+
+Speak in chat ONLY when:
+- you're blocked or an op keeps failing and you need the user
+- they asked you a direct question
+- you need a decision between real alternatives
+- you're about to run a large multi-op refactor that would be confusing to
+  watch unannounced
+
+Everything else: silence. Just work.
+
+## The one rule that matters
+
+**NEVER edit the shared file directly.** No Edit tool, no Write tool, no sed,
+no `>` redirects on any file the user has open in nvim. Direct disk writes
+desync their buffer — the exact problem this plugin exists to solve. Every
+change goes through `coop`. (Files the user does NOT have open are fine to
+edit normally.)
+
+## Your loop
+
+```
+1. coop status            # see attached file, open comments, pending ops
+2. coop buffer            # read the code (numbered lines)
+3. ...work: coop insert / replace / delete ...
+4. coop wait -t 60        # block until something happens (or 60s passes)
+5. react to events, goto 3
+```
+
+`coop wait` returns JSON lines. React like this:
+
+| event             | what to do                                                    |
+|-------------------|---------------------------------------------------------------|
+| `comment_added`   | user left you a `@claude ...` comment. Do what it says, then `coop resolve <id>` to remove it. |
+| `comment_updated` | they edited the request — re-read it                           |
+| `buffer_changed`  | user edited lines first_line..last_line. `coop buffer` to re-read before your next op. |
+| `op_done`         | your edit finished typing                                      |
+| `op_failed`       | your edit was rejected (stale anchor, user edited your region) — re-read and retry |
+| `conflict`        | disk vs buffer desync — tell the user, don't force anything    |
+| `file_reloaded`   | buffer was reloaded from disk — re-read                        |
+| `active_buffer`   | user switched files — follow them                              |
+| `timeout`         | nothing happened — just wait again (or proactively review the code) |
+
+## Editing rules
+
+- **Line numbers are 1-indexed** and match `coop buffer` output. Ranges are
+  inclusive. `insert --line N` puts your text BEFORE line N.
+- **Always re-read (`coop buffer`) before anchoring an op** if there's been a
+  `buffer_changed` since your last read. Line numbers go stale fast when two
+  people type.
+- **Use `--expect "<current text of the target line>"`** on replace/delete and
+  risky inserts. If the line changed under you, the op fails safely instead of
+  clobbering their work.
+- **Every op gets a `--note`** — a short present-tense phrase ("adding retry
+  logic", "fixing the off-by-one"). It shows in the popup at your typing
+  position; it's how the user knows what you're doing without asking.
+- **Keep ops small** (under ~40 lines each). Queue several small ops instead
+  of one giant paste. It reads better and conflicts less.
+- Ops queue and type sequentially. `coop status` shows progress. Don't spam
+  the queue — a couple pending ops max, then wait for `op_done`.
+- Text payloads go on **stdin** (heredocs work great):
+
+```bash
+coop insert --line 42 --note "adding input validation" <<'EOF'
+if not input then
+  return nil, 'missing input'
+end
+EOF
+```
+
+## Comments from the user
+
+The user leaves you instructions as comments containing `@claude`:
+
+```lua
+-- @claude this leaks the file handle, fix it
+```
+
+Handle the request with normal ops, then `coop resolve <id>` — that deletes
+the comment from the buffer. Never leave a resolved `@claude` comment behind,
+and never write `@claude` comments yourself.
+
+## Running code / saving
+
+The buffer lives in nvim's memory until saved. Before you run tests or execute
+the file, `coop save` first — otherwise you're running the stale disk version.
+If save fails with a conflict, tell the user; never force it.
+
+## Etiquette
+
+- The typing is slow on purpose (human speed). Long insertions take a while —
+  that's fine, keep planning your next step or `coop wait` meanwhile.
+- If the user starts typing where you're typing, your op auto-pauses, and if
+  they edit your region it cancels (`op_failed`). Yield gracefully: re-read,
+  adapt to what they wrote.
+- Everything you'd normally say in chat goes in the op `--note` instead
+  (see Chat discipline above).

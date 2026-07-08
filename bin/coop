@@ -1,0 +1,213 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SERVER="${COOP_NVIM:-${NVIM:-}}"
+SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
+
+die() { echo "coop: $*" >&2; exit 1; }
+
+usage() {
+  cat <<'EOF'
+coop — talk to the nvim buffer you are pairing on
+
+  coop status                 full session state (json)
+  coop ping                   check the plugin is alive
+  coop buffer [file]          numbered snapshot of the buffer
+  coop insert --line N [--note S] [--expect S] [file]   insert lines BEFORE line N (text on stdin)
+  coop inject --line N --col C [--note S] [file]        raw insert at exact position (text on stdin)
+  coop append [--note S] [file]                         type at end of buffer (text on stdin)
+  coop replace --start A --end B [--note S] [--expect S] [file]  replace lines A..B inclusive (text on stdin)
+  coop delete --start A --end B [--note S] [file]       delete lines A..B inclusive
+  coop comments               open @claude comments (json)
+  coop resolve <id>           remove a handled @claude comment
+  coop cancel [op_id]         cancel active/queued op
+  coop wait [-t SECS]         block until new events (default 60s), print them
+  coop skip                   mark all past events as read
+  coop save [file]            write the buffer to disk
+  coop config k=v ...         tune typing (cps, jitter, newline_pause_ms, ...)
+  coop brief                  print the agent pairing protocol
+
+Server resolution: $COOP_NVIM, else $NVIM (set automatically inside :terminal).
+EOF
+}
+
+[ $# -ge 1 ] || { usage; exit 1; }
+cmd="$1"; shift
+
+if [ "$cmd" = "help" ] || [ "$cmd" = "--help" ] || [ "$cmd" = "-h" ]; then
+  usage; exit 0
+fi
+
+if [ "$cmd" = "brief" ]; then
+  cat "$SELF_DIR/../PROTOCOL.md"; exit 0
+fi
+
+[ -n "$SERVER" ] || die "no nvim server. Run inside nvim's :terminal (\$NVIM is set there) or export COOP_NVIM=<socket>"
+
+b64() { base64 | tr -d '\n'; }
+
+expr_call() {
+  local out
+  if ! out=$(nvim --server "$SERVER" --remote-expr "$1" 2>&1); then
+    die "rpc failed: $out"
+  fi
+  printf '%s' "$out"
+}
+
+# request wire format (base64'd): method \n key<TAB>value... \n\n body
+rpc() {
+  local method="$1"; shift
+  local req="$method" body="" read_body=0
+  for kv in "$@"; do
+    if [ "$kv" = "-" ]; then read_body=1; continue; fi
+    req+=$'\n'"${kv%%=*}"$'\t'"${kv#*=}"
+  done
+  if [ "$read_body" = 1 ]; then
+    body=$(cat; printf x); body=${body%x}
+  fi
+  local payload
+  payload=$(printf '%s\n\n%s' "$req" "$body" | b64)
+  expr_call "v:lua.require'coop.rpc'.call('$payload')"
+  echo
+}
+
+ensure_nl() {  # guarantee body ends with exactly the newline it needs
+  local body
+  body=$(cat; printf x); body=${body%x}
+  case "$body" in
+    *$'\n') printf '%s' "$body" ;;
+    *) printf '%s\n' "$body" ;;
+  esac
+}
+
+parse_edit_args() {  # fills LINE COL START END NOTE EXPECT FILE
+  LINE="" COL="" START="" END="" NOTE="" EXPECT="" FILE=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --line)   LINE="$2"; shift 2 ;;
+      --col)    COL="$2"; shift 2 ;;
+      --start)  START="$2"; shift 2 ;;
+      --end)    END="$2"; shift 2 ;;
+      --note)   NOTE="$2"; shift 2 ;;
+      --expect) EXPECT="$2"; shift 2 ;;
+      -*) die "unknown flag: $1" ;;
+      *) FILE="$1"; shift ;;
+    esac
+  done
+}
+
+edit_kv() {
+  KV=()
+  if [ -n "$NOTE" ];   then KV+=("note=$NOTE"); fi
+  if [ -n "$EXPECT" ]; then KV+=("expect=$EXPECT"); fi
+  if [ -n "$FILE" ];   then KV+=("file=$FILE"); fi
+  return 0
+}
+
+case "$cmd" in
+  status) rpc state ;;
+  ping)   rpc ping ;;
+
+  buffer)
+    file="${1:-}"
+    fb64=""
+    if [ -n "$file" ]; then fb64=$(printf '%s' "$file" | b64); fi
+    p=$(expr_call "v:lua.require'coop.rpc'.buffer_path('$fb64')")
+    case "$p" in ERR:*) die "${p#ERR: }" ;; esac
+    cat -n "$p"
+    ;;
+
+  insert)
+    parse_edit_args "$@"
+    [ -n "$LINE" ] || die "insert needs --line N"
+    edit_kv
+    ensure_nl | rpc queue kind=insert "line=$LINE" ${KV[@]+"${KV[@]}"} -
+    ;;
+
+  inject)
+    parse_edit_args "$@"
+    [ -n "$LINE" ] || die "inject needs --line N"
+    edit_kv
+    if [ -n "$COL" ]; then KV+=("col=$COL"); fi
+    rpc queue kind=insert "line=$LINE" ${KV[@]+"${KV[@]}"} -
+    ;;
+
+  append)
+    parse_edit_args "$@"
+    edit_kv
+    ensure_nl | rpc queue kind=insert line=0 ${KV[@]+"${KV[@]}"} -
+    ;;
+
+  replace)
+    parse_edit_args "$@"
+    [ -n "$START" ] && [ -n "$END" ] || die "replace needs --start A --end B"
+    edit_kv
+    ensure_nl | rpc queue kind=replace "line=$START" "end_line=$END" ${KV[@]+"${KV[@]}"} -
+    ;;
+
+  delete)
+    parse_edit_args "$@"
+    [ -n "$START" ] && [ -n "$END" ] || die "delete needs --start A --end B"
+    edit_kv
+    rpc queue kind=delete "line=$START" "end_line=$END" ${KV[@]+"${KV[@]}"} </dev/null
+    ;;
+
+  comments) rpc comments ;;
+
+  resolve)
+    [ $# -ge 1 ] || die "resolve needs a comment id"
+    rpc resolve "id=$1"
+    ;;
+
+  cancel)
+    if [ $# -ge 1 ]; then rpc cancel "id=$1"; else rpc cancel; fi
+    ;;
+
+  save)
+    if [ $# -ge 1 ]; then rpc save "file=$1"; else rpc save; fi
+    ;;
+
+  attach)
+    if [ $# -ge 1 ]; then rpc attach "file=$1"; else rpc attach; fi
+    ;;
+
+  config)
+    [ $# -ge 1 ] || die "config needs k=v pairs"
+    rpc config "$@"
+    ;;
+
+  wait|skip)
+    timeout=60
+    if [ "${1:-}" = "-t" ]; then timeout="$2"; fi
+    ep=$(expr_call "v:lua.require'coop.rpc'.events_path()")
+    [ -n "$ep" ] || die "no events path"
+    cur_file="$ep.agent-cursor"
+    cur=0
+    if [ -f "$cur_file" ]; then cur=$(cat "$cur_file"); fi
+    if [ "$cmd" = "skip" ]; then
+      size=$(wc -c < "$ep" 2>/dev/null | tr -d ' ' || echo 0)
+      printf '%s' "${size:-0}" > "$cur_file"
+      exit 0
+    fi
+    deadline=$((SECONDS + timeout))
+    while :; do
+      size=$(wc -c < "$ep" 2>/dev/null | tr -d ' ' || echo 0)
+      size=${size:-0}
+      if [ "$size" -lt "$cur" ]; then cur=0; fi
+      if [ "$size" -gt "$cur" ]; then
+        tail -c +"$((cur + 1))" "$ep"
+        printf '%s' "$size" > "$cur_file"
+        exit 0
+      fi
+      if [ "$SECONDS" -ge "$deadline" ]; then
+        echo '{"type":"timeout"}'
+        exit 0
+      fi
+      sleep 0.25
+    done
+    ;;
+
+  *)
+    die "unknown command: $cmd (try: coop help)"
+    ;;
+esac
