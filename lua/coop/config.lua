@@ -19,6 +19,13 @@ M.defaults = {
     enabled = true,
     show_done_ms = 1200,
   },
+  chatbox = {
+    width = 60,
+    height = 14,
+    border = 'rounded',
+    follow = true,
+    redock_ms = 4000,
+  },
   comment_tag = '@claude',
   auto_attach = true,
   debounce_ms = 700,
@@ -68,6 +75,9 @@ function M.apply_kv(kv)
       patch.autosave = { debounce_ms = val }
     elseif k == 'popup' then
       patch.popup = { enabled = val }
+    elseif k:match('^chatbox_') then
+      patch.chatbox = patch.chatbox or {}
+      patch.chatbox[k:sub(9)] = val
     else
       patch[k] = val
     end

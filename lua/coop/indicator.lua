@@ -53,6 +53,9 @@ function M.hide()
   state.buf = nil
   state.mode = nil
   state.close_at = nil
+  pcall(function()
+    require('coop.chatbox').schedule_dock()
+  end)
 end
 
 local function label()
@@ -146,6 +149,10 @@ local function ensure_timer()
   end))
 end
 
+local function chatbox()
+  return require('coop.chatbox')
+end
+
 function M.show(buf, row, note)
   state.buf = buf
   state.row = row
@@ -153,10 +160,16 @@ function M.show(buf, row, note)
   state.mode = 'typing'
   state.close_at = nil
   ensure_timer()
+  pcall(function()
+    chatbox().pop(buf, row)
+  end)
 end
 
 function M.move(row)
   state.row = row
+  pcall(function()
+    chatbox().pop(state.buf, row)
+  end)
 end
 
 function M.set_mode(mode)
@@ -172,6 +185,9 @@ function M.finish(mode, note)
     state.note = note
   end
   state.close_at = util.uv.now() + config.get().popup.show_done_ms
+  pcall(function()
+    chatbox().schedule_dock()
+  end)
 end
 
 return M

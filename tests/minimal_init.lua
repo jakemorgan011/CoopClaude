@@ -15,3 +15,4 @@ require('coop').setup({
   debounce_ms = 150,
 })
 require('coop').ensure_started()
+vim.cmd('runtime! plugin/coop.lua')

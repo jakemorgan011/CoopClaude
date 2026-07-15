@@ -8,8 +8,8 @@ every edit goes through the buffer.
 ```
 ┌────────────────────────── nvim ──────────────────────────┐
 │  ┌──────────────────────────┐   ┌──────────────────────┐ │
-│  │ your buffer              │   │ :terminal            │ │
-│  │                          │   │ claude code          │ │
+│  │ your buffer              │   │ floating claude box  │ │
+│  │                          │   │ (docked top-right)   │ │
 │  │  ╭──────────────────────╮│   │                      │ │
 │  │  │✎ claude · adding x ⠸ ││   │  $ coop wait         │ │
 │  │  ╰──────────────────────╯│   │  $ coop insert ...   │ │
@@ -64,9 +64,10 @@ lazy.nvim:
 ## use
 
 1. Open the file you want to work on.
-2. `:CoopClaude` — opens Claude Code in a right split, already briefed and
-   connected (`:CoopClaude!` for no auto-prompt, `:CoopClaude <args>` to pass
-   args to the CLI).
+2. `:CoopClaude` — opens Claude Code in a floating box docked top-right,
+   already briefed and connected (`:CoopClaude!` for no auto-prompt,
+   `:CoopClaude <args>` to pass args to the CLI). Run it again to jump focus
+   into the box; `:CoopChat` hides/shows it without killing claude.
 3. Code. Claude codes too. Its edits type out with a `✎ claude · <what it's
    doing>` popup at the work site.
 4. Want something changed? Leave a comment anywhere:
@@ -76,13 +77,35 @@ lazy.nvim:
    ```
 
    Claude sees it within a second, does the work, and deletes the comment.
+   The claude box swoops down to hover over the comment (and over wherever
+   it's typing, stacked above the `✎ claude` popup), then drifts back to its
+   corner when it's done.
+
+5. Or flag it from wherever your cursor is: `:CoopSummon` (optionally
+   `:CoopSummon rework this loop`). Worth a keymap:
+
+   ```lua
+   vim.keymap.set('n', '<leader>cs', ':CoopSummon<CR>')
+   ```
 
 If you type in insert mode near where Claude is typing, it pauses. If you edit
 the exact region it's writing, its op cancels and it re-reads.
 
 Commands: `:CoopStart` `:CoopStop` `:CoopStatus` `:CoopAttach` `:CoopClaude`
-`:CoopConfig cps=60` (live tuning — same keys as `coop config`, plus
-`autosave=false`, `popup=false`)
+`:CoopChat` `:CoopSummon [msg]` `:CoopConfig cps=60` (live tuning — same keys
+as `coop config`, plus `autosave=false`, `popup=false`, `chatbox_width=80`)
+
+## token thrift
+
+While you code, the agent sits in `coop wait --for comment_added,...,summon`
+— blocked means zero model turns, so idling is free. It only wakes when you
+leave an `@claude` comment, `:CoopSummon` it, a conflict needs attention, or
+a ~10 min heartbeat fires. On wake it catches up from the event backlog with
+ranged reads (`coop buffer --range A,B`) instead of re-reading whole files.
+
+Deep session, fat context? `/clear` in the Claude pane and tell it to run
+`coop resume` — protocol, status, and open comments come back in one command.
+All real state lives in nvim, so clearing loses nothing.
 
 Claude-side CLI: `coop help` — and `PROTOCOL.md` / `coop brief` is the
 contract the agent follows.
@@ -102,6 +125,12 @@ require('coop').setup({
     debounce_ms = 1500,      -- (also saves on FocusLost/BufLeave)
   },
   popup = { enabled = true, show_done_ms = 1200 },
+  chatbox = {
+    width = 60, height = 14,   -- the floating claude terminal
+    border = 'rounded',
+    follow = true,             -- swoop to comments / the work site
+    redock_ms = 4000,          -- idle time before it returns top-right
+  },
   comment_tag = '@claude',
   auto_attach = true,        -- follow whatever file you edit
   debounce_ms = 700,         -- quiet time before your edits become an event

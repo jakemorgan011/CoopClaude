@@ -314,6 +314,7 @@ function M.stop()
   end
   require('coop.typing').cancel_all()
   require('coop.indicator').hide()
+  require('coop.chatbox').close()
   events().emit('session_ended', {})
   if augroup then
     pcall(api.nvim_del_augroup_by_id, augroup)

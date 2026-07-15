@@ -30,13 +30,33 @@ edit normally.)
 
 ## Your loop
 
+Two modes. Idle is home base — return to it whenever nothing is pending.
+
+**Working** (open comments, a summon to handle, ops queued):
+
 ```
 1. coop status            # see attached file, open comments, pending ops
 2. coop buffer            # read the code (numbered lines)
 3. ...work: coop insert / replace / delete ...
 4. coop wait -t 60        # block until something happens (or 60s passes)
-5. react to events, goto 3
+5. react to events, goto 3; nothing left to do -> go idle
 ```
+
+**Idle** (the user is just coding and hasn't asked for anything):
+
+```
+coop wait --for comment_added,comment_updated,summon,conflict,autosave_failed -t 570
+```
+
+Run it with the Bash tool timeout raised to 600000ms. `--for` only wakes you
+for those event types — routine buffer_changed noise accumulates silently and
+is all delivered together when you do wake. Blocked is free; every wake costs
+a full model turn, so do NOT fill idle time with proactive reviews or
+re-reads. When it times out, just wait again.
+
+On wake, catch up cheap: the delivered buffer_changed events carry
+first_line/last_line, so read just the touched region with
+`coop buffer --range A,B`. Full `coop buffer` only when you're lost.
 
 `coop wait` returns JSON lines. React like this:
 
@@ -44,13 +64,14 @@ edit normally.)
 |-------------------|---------------------------------------------------------------|
 | `comment_added`   | user left you a `@claude ...` comment. Do what it says, then `coop resolve <id>` to remove it. |
 | `comment_updated` | they edited the request — re-read it                           |
+| `summon`          | user flagged you (`:CoopSummon`) from file:line, maybe with a message. `coop status`, catch up on the backlog, do what it asks. No message = look at what changed near their cursor. |
 | `buffer_changed`  | user edited lines first_line..last_line. `coop buffer` to re-read before your next op. |
 | `op_done`         | your edit finished typing                                      |
 | `op_failed`       | your edit was rejected (stale anchor, user edited your region) — re-read and retry |
 | `conflict`        | disk vs buffer desync — tell the user, don't force anything    |
 | `file_reloaded`   | buffer was reloaded from disk — re-read                        |
 | `active_buffer`   | user switched files — follow them                              |
-| `timeout`         | nothing happened — just wait again (or proactively review the code) |
+| `timeout`         | nothing happened — just wait again                             |
 
 ## Editing rules
 
@@ -98,6 +119,22 @@ the disk is usually fresh. Still run `coop save` right before executing tests
 or the file — it forces the flush instead of racing the debounce. If a save
 fails with a conflict (or you see an `autosave_failed` event), tell the user;
 never force a write.
+
+## Context resets
+
+Everything real lives outside your chat context: the buffer, comments, queued
+ops, and your event cursor. If your conversation gets compacted or cleared,
+run `coop resume` — it reprints this protocol, full status, and open
+comments, and marks the event backlog as read. Re-read what you need, keep
+going. Losing context is never an emergency here.
+
+## Off-limits files
+
+Never read or surface `.env` files (or anything else that smells like
+secrets) — no `coop buffer` on them, no quoting their contents in chat or
+notes. If the user's active buffer becomes one, don't follow them into it:
+stay in the idle filtered wait and target other files by explicit path until
+they move on.
 
 ## Etiquette
 

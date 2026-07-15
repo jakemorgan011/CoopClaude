@@ -49,6 +49,19 @@ vim.api.nvim_create_user_command('CoopStatus', function()
   vim.notify(table.concat(lines, '\n'))
 end, {})
 
+vim.api.nvim_create_user_command('CoopSummon', function(cmd_opts)
+  coop().ensure_started()
+  local data = {
+    file = vim.api.nvim_buf_get_name(0),
+    line = vim.api.nvim_win_get_cursor(0)[1],
+  }
+  if #cmd_opts.fargs > 0 then
+    data.message = table.concat(cmd_opts.fargs, ' ')
+  end
+  require('coop.events').emit('summon', data)
+  vim.notify('coop: claude summoned')
+end, { nargs = '*' })
+
 vim.api.nvim_create_user_command('CoopConfig', function(cmd_opts)
   local kv = {}
   for _, arg in ipairs(cmd_opts.fargs) do
@@ -74,15 +87,12 @@ vim.api.nvim_create_user_command('CoopClaude', function(cmd_opts)
       .. 'especially chat discipline: no greeting, no narration, work silently. '
       .. 'Check `coop status` and start the pairing loop.'
   end
-  vim.cmd('botright vnew')
-  local env = {
+  require('coop.chatbox').open(argv, {
     PATH = bin .. ':' .. (vim.env.PATH or ''),
     COOP_NVIM = vim.v.servername,
-  }
-  if vim.fn.has('nvim-0.11') == 1 then
-    vim.fn.jobstart(argv, { term = true, env = env })
-  else
-    vim.fn.termopen(argv, { env = env })
-  end
-  vim.cmd('startinsert')
+  })
 end, { nargs = '*', bang = true })
+
+vim.api.nvim_create_user_command('CoopChat', function()
+  require('coop.chatbox').toggle()
+end, {})

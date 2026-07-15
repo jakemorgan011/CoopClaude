@@ -12,7 +12,7 @@ coop — talk to the nvim buffer you are pairing on
 
   coop status                 full session state (json)
   coop ping                   check the plugin is alive
-  coop buffer [file]          numbered snapshot of the buffer
+  coop buffer [--range A,B] [file]   numbered snapshot of the buffer (or just lines A..B)
   coop insert --line N [--note S] [--expect S] [file]   insert lines BEFORE line N (text on stdin)
   coop inject --line N --col C [--note S] [file]        raw insert at exact position (text on stdin)
   coop append [--note S] [file]                         type at end of buffer (text on stdin)
@@ -21,8 +21,10 @@ coop — talk to the nvim buffer you are pairing on
   coop comments               open @claude comments (json)
   coop resolve <id>           remove a handled @claude comment
   coop cancel [op_id]         cancel active/queued op
-  coop wait [-t SECS]         block until new events (default 60s), print them
+  coop wait [-t SECS] [--for T1,T2]  block until new events (default 60s), print them;
+                              --for only wakes on those event types (backlog prints too)
   coop skip                   mark all past events as read
+  coop resume                 protocol + status + open comments in one shot (after a context reset)
   coop save [file]            write the buffer to disk
   coop config k=v ...         tune typing (cps, jitter, newline_pause_ms, ...)
   coop brief                  print the agent pairing protocol
@@ -109,12 +111,29 @@ case "$cmd" in
   ping)   rpc ping ;;
 
   buffer)
-    file="${1:-}"
+    range="" file=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --range) range="$2"; shift 2 ;;
+        -*) die "unknown flag: $1" ;;
+        *) file="$1"; shift ;;
+      esac
+    done
+    if [ -n "$range" ]; then
+      case "$range" in
+        *,*) ;;
+        *) die "range must be A,B" ;;
+      esac
+    fi
     fb64=""
     if [ -n "$file" ]; then fb64=$(printf '%s' "$file" | b64); fi
     p=$(expr_call "v:lua.require'coop.rpc'.buffer_path('$fb64')")
     case "$p" in ERR:*) die "${p#ERR: }" ;; esac
-    cat -n "$p"
+    if [ -n "$range" ]; then
+      cat -n "$p" | sed -n "${range%%,*},${range##*,}p"
+    else
+      cat -n "$p"
+    fi
     ;;
 
   insert)
@@ -177,8 +196,14 @@ case "$cmd" in
     ;;
 
   wait|skip)
-    timeout=60
-    if [ "${1:-}" = "-t" ]; then timeout="$2"; fi
+    timeout=60 filter=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        -t)    timeout="$2"; shift 2 ;;
+        --for) filter="$2"; shift 2 ;;
+        *) die "unknown flag: $1" ;;
+      esac
+    done
     ep=$(expr_call "v:lua.require'coop.rpc'.events_path()")
     [ -n "$ep" ] || die "no events path"
     cur_file="$ep.agent-cursor"
@@ -189,15 +214,20 @@ case "$cmd" in
       printf '%s' "${size:-0}" > "$cur_file"
       exit 0
     fi
+    filter_re=""
+    if [ -n "$filter" ]; then filter_re='"type":"('"${filter//,/|}"')"'; fi
     deadline=$((SECONDS + timeout))
     while :; do
       size=$(wc -c < "$ep" 2>/dev/null | tr -d ' ' || echo 0)
       size=${size:-0}
       if [ "$size" -lt "$cur" ]; then cur=0; fi
       if [ "$size" -gt "$cur" ]; then
-        tail -c +"$((cur + 1))" "$ep"
-        printf '%s' "$size" > "$cur_file"
-        exit 0
+        new=$(tail -c +"$((cur + 1))" "$ep")
+        if [ -z "$filter_re" ] || printf '%s\n' "$new" | grep -qE "$filter_re"; then
+          printf '%s\n' "$new"
+          printf '%s' "$size" > "$cur_file"
+          exit 0
+        fi
       fi
       if [ "$SECONDS" -ge "$deadline" ]; then
         echo '{"type":"timeout"}'
@@ -205,6 +235,19 @@ case "$cmd" in
       fi
       sleep 0.25
     done
+    ;;
+
+  resume)
+    cat "$SELF_DIR/../PROTOCOL.md"
+    printf '\n=== status ===\n'
+    rpc state
+    printf '=== open comments ===\n'
+    rpc comments
+    ep=$(expr_call "v:lua.require'coop.rpc'.events_path()")
+    if [ -n "$ep" ] && [ -f "$ep" ]; then
+      size=$(wc -c < "$ep" | tr -d ' ')
+      printf '%s' "${size:-0}" > "$ep.agent-cursor"
+    fi
     ;;
 
   *)

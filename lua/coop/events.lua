@@ -20,6 +20,13 @@ function M.init(dir)
   end
 end
 
+local listeners = {}
+
+function M.on(type, fn)
+  listeners[type] = listeners[type] or {}
+  table.insert(listeners[type], fn)
+end
+
 function M.emit(type, data)
   local e = vim.tbl_extend('force', { ts = os.time(), type = type }, data or {})
   M.log[#M.log + 1] = e
@@ -31,6 +38,14 @@ function M.emit(type, data)
     if f then
       f:write(vim.json.encode(e) .. '\n')
       f:close()
+    end
+  end
+  local subs = listeners[type]
+  if subs then
+    for _, fn in ipairs(subs) do
+      vim.schedule(function()
+        pcall(fn, e)
+      end)
     end
   end
 end

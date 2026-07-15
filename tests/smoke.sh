@@ -136,6 +136,52 @@ echo "-- user edit -> buffer_changed event"
 nvim --server "$SOCK" --remote-expr "setbufline(bufnr('sample.lua'), 1, 'local M = {} -- module table')" >/dev/null
 wait_for 10 '"type":"buffer_changed"' && ok "buffer_changed event" || bad "buffer_changed: $EV"
 
+echo "-- wait --for filter + summon"
+"$COOP" skip
+nvim --server "$SOCK" --remote-expr "setbufline(bufnr('sample.lua'), 2, '-- edited while claude idles')" >/dev/null
+OUT=$("$COOP" wait --for summon -t 3)
+echo "$OUT" | grep -q '"type":"timeout"' && ok "--for ignores buffer_changed" || bad "--for leaked events: $OUT"
+nvim --server "$SOCK" --remote-expr "execute('CoopSummon check the greet fn')" >/dev/null
+OUT=$("$COOP" wait --for summon -t 10)
+echo "$OUT" | grep -q '"type":"summon"' && ok "--for wakes on summon" || bad "summon not delivered: $OUT"
+echo "$OUT" | grep -q '"type":"buffer_changed"' && ok "backlog delivered with summon" || bad "backlog missing: $OUT"
+echo "$OUT" | grep -q 'check the greet fn' && ok "summon message present" || bad "summon message missing: $OUT"
+
+echo "-- resume + buffer range"
+OUT=$("$COOP" resume)
+echo "$OUT" | grep -q 'pairing protocol' && ok "resume prints protocol" || bad "resume protocol missing"
+echo "$OUT" | grep -q '"ok":true' && ok "resume prints status" || bad "resume status missing"
+OUT=$("$COOP" wait -t 1)
+echo "$OUT" | grep -q '"type":"timeout"' && ok "resume synced event cursor" || bad "resume left backlog: $OUT"
+R=$("$COOP" buffer --range 3,4)
+[ "$(echo "$R" | wc -l | tr -d ' ')" = "2" ] && ok "range returns 2 lines" || bad "range line count wrong: $R"
+echo "$R" | head -1 | grep -q '^ *3' && ok "range starts at line 3" || bad "range start wrong: $R"
+
+echo "-- chatbox float"
+nvim --server "$SOCK" --remote-expr "v:lua.require'coop.chatbox'.open(['sh', '-c', 'sleep 60'], {'COOP_TEST': '1'})" >/dev/null
+CB=$(nvim --server "$SOCK" --remote-expr "v:lua.require'coop.chatbox'.mode()")
+[ "$CB" = "dock" ] && ok "chatbox opens docked" || bad "chatbox open mode: $CB"
+CFG=$(nvim --server "$SOCK" --remote-expr "string(nvim_win_get_config(v:lua.require'coop.chatbox'.win()))")
+echo "$CFG" | grep -q "'anchor': 'NE'" && ok "docked top-right" || bad "dock config: $CFG"
+"$COOP" skip
+nvim --server "$SOCK" --remote-expr "appendbufline(bufnr('sample.lua'), 8, '-- @claude summon the box')" >/dev/null
+wait_for 10 '"type":"comment_added"' || bad "chatbox comment event: $EV"
+CB=""
+for _ in $(seq 1 20); do
+  CB=$(nvim --server "$SOCK" --remote-expr "v:lua.require'coop.chatbox'.mode()")
+  [ "$CB" = "site" ] && break
+  sleep 0.2
+done
+[ "$CB" = "site" ] && ok "chatbox pops to comment site" || bad "chatbox did not pop (mode: $CB)"
+CID2=$(echo "$EV" | grep '"type":"comment_added"' | grep -o '"id":"c[0-9]*"' | head -1 | cut -d'"' -f4)
+[ -n "$CID2" ] && "$COOP" resolve "$CID2" >/dev/null
+nvim --server "$SOCK" --remote-expr "v:lua.require'coop.chatbox'.dock()" >/dev/null
+CB=$(nvim --server "$SOCK" --remote-expr "v:lua.require'coop.chatbox'.mode()")
+[ "$CB" = "dock" ] && ok "chatbox re-docks" || bad "chatbox redock mode: $CB"
+nvim --server "$SOCK" --remote-expr "v:lua.require'coop.chatbox'.toggle()" >/dev/null
+CB=$(nvim --server "$SOCK" --remote-expr "string(v:lua.require'coop.chatbox'.is_open())")
+echo "$CB" | grep -qi 'false' && ok "chatbox toggle closes" || bad "chatbox toggle: $CB"
+
 echo "-- save"
 "$COOP" save | grep -q '"ok":true' && ok "save ok" || bad "save failed"
 grep -q 'farewell' "$FILE" && ok "saved to disk" || bad "disk file stale"
