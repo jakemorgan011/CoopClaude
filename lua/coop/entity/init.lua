@@ -24,6 +24,7 @@ local state = {
   hooked = false,
   grid = nil,
   hl_cache = {},
+  ghost = false,
 }
 
 local function opts()
@@ -148,10 +149,35 @@ end
 local UPPER = '\226\150\128' -- ▀
 local LOWER = '\226\150\132' -- ▄
 
+-- ghost: winblend fade + no backdrop, so the text underneath stays readable
+local function set_ghost(on)
+  on = (on and opts().ghost) or false
+  if state.ghost == on then
+    return
+  end
+  state.ghost = on
+  if win_valid() then
+    local alpha = opts().ghost_alpha or 0.2
+    vim.wo[state.win].winblend = on and math.floor((1 - alpha) * 100 + 0.5) or 0
+  end
+end
+
+local function update_ghost()
+  if not win_valid() then
+    return
+  end
+  if state.mode == 'site' then
+    set_ghost(true)
+    return
+  end
+  local r, c = vim.fn.screenrow(), vim.fn.screencol()
+  set_ghost(r <= state.h + 2 and c >= vim.o.columns - state.w - 4)
+end
+
 local function paint()
   local w, rows = state.w, state.h
   local grid = state.grid
-  local bg = state.bg_grid
+  local bg = not state.ghost and state.bg_grid or nil
   local lines = {}
   local runs = {}
 
@@ -230,6 +256,7 @@ function M.dock()
   end
   pcall(api.nvim_win_set_config, state.win, dock_conf())
   state.mode = 'dock'
+  update_ghost()
 end
 
 function M.schedule_dock()
@@ -265,6 +292,7 @@ function M.pop(buf, row)
   if ok then
     state.mode = 'site'
     state.site = { win = winid, row = row }
+    set_ghost(true)
   end
 end
 
@@ -309,6 +337,13 @@ local function hook()
   api.nvim_create_autocmd('VimResized', {
     callback = function()
       resize()
+    end,
+  })
+  api.nvim_create_autocmd({ 'CursorMoved', 'CursorMovedI' }, {
+    callback = function()
+      if state.mode == 'dock' then
+        update_ghost()
+      end
     end,
   })
 end

@@ -192,6 +192,8 @@ CB=$(nvim --server "$SOCK" --remote-expr "string(v:lua.require'coop.chatbox'.is_
 echo "$CB" | grep -qi 'false' && ok "entity evicts chatbox window" || bad "chatbox still up: $CB"
 EN=$(nvim --server "$SOCK" --remote-expr "v:lua.require'coop.entity'.mode()")
 [ "$EN" = "dock" ] && ok "entity opens docked" || bad "entity mode: $EN"
+WB=$(nvim --server "$SOCK" --remote-expr "getwinvar(v:lua.require'coop.entity'.win(), '&winblend')")
+[ "$WB" = "0" ] && ok "docked entity opaque" || bad "docked winblend: $WB"
 sleep 1
 FC=$(nvim --server "$SOCK" --remote-expr "v:lua.require'coop.entity'.frame_count()")
 [ "${FC:-0}" -gt 5 ] && ok "entity animating ($FC frames)" || bad "entity frames: $FC"
@@ -207,8 +209,35 @@ for _ in $(seq 1 20); do
   sleep 0.2
 done
 [ "$EN" = "site" ] && ok "entity pops to comment site" || bad "entity did not pop: $EN"
+WB=$(nvim --server "$SOCK" --remote-expr "getwinvar(v:lua.require'coop.entity'.win(), '&winblend')")
+[ "$WB" = "80" ] && ok "entity ghosts over the work site" || bad "site winblend: $WB"
 CID3=$(echo "$EV" | grep '"type":"comment_added"' | grep -o '"id":"c[0-9]*"' | head -1 | cut -d'"' -f4)
 [ -n "$CID3" ] && "$COOP" resolve "$CID3" >/dev/null
+
+echo "-- entity mirrors the typewriter"
+"$COOP" skip
+OP=$("$COOP" insert --line 1 --note "entity typing check" <<'EOF' | op_id
+-- entity sees this being typed out character by character
+-- and the buffer receives it at human speed like always
+EOF
+)
+AN=""
+for _ in $(seq 1 40); do
+  AN=$(nvim --server "$SOCK" --remote-expr "v:lua.require'coop.entity'.anim()")
+  [ "$AN" = "typing" ] && break
+  sleep 0.05
+done
+[ "$AN" = "typing" ] && ok "entity spins while op types" || bad "entity anim during op: $AN"
+wait_for 20 '"type":"op_done"' "\"id\":\"$OP\"" && ok "op typed out with entity up" || bad "op_done with entity: $EV"
+"$COOP" buffer | grep -q 'character by character' && ok "typed text landed" || bad "typed text missing"
+AN=$(nvim --server "$SOCK" --remote-expr "v:lua.require'coop.entity'.anim()")
+[ "$AN" = "idle" ] && ok "entity back to idle after op" || bad "anim after op: $AN"
+L=$("$COOP" buffer | awk '/entity sees this/ {print $1; exit}')
+if [ -n "$L" ]; then
+  "$COOP" delete --start "$L" --end "$((L+1))" --note "cleanup" >/dev/null
+  wait_for 15 '"type":"op_done"' >/dev/null
+fi
+
 nvim --server "$SOCK" --remote-expr "v:lua.require'coop.entity'.toggle()" >/dev/null
 EN=$(nvim --server "$SOCK" --remote-expr "string(v:lua.require'coop.entity'.is_open())")
 echo "$EN" | grep -qi 'false' && ok "entity toggle closes" || bad "entity toggle: $EN"

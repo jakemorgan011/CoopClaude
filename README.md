@@ -112,6 +112,13 @@ it: `entity_scale` (0.25 = a quarter of each dimension; 0 = fixed
 width/height). `entity_spin` scales rotation speed. All live-tunable:
 `:CoopConfig entity_scale=0.35 entity_spin=0.2`.
 
+When the entity hovers over the work site, or your cursor wanders into its
+corner, it ghosts: the backdrop drops out and the body fades to
+`entity_ghost_alpha` (0.2) via winblend, so the text underneath stays
+readable. `entity_ghost=false` turns it off. Claude's edits still type out
+in the buffer exactly as before — the entity only mirrors them (fast spin
+while typing, freeze while waiting).
+
 The spinning obj is the whole presence: idle-bobs top-right, swoops to
 `@claude` comments and the work site, spins fast while typing, freezes when
 waiting on you. `:CoopChat` summons the real terminal (permission prompts

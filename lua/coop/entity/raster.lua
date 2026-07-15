@@ -24,8 +24,11 @@ M.colors = { '#ebebf5', '#e6e6e6', '#d6d6d6', '#ababab', '#36364f', '#1a1a1a' }
 local SCALE_I = 0.575
 local BANDS = { 0.45, 0.35, 0.30, 0.20, 0.15 }
 
--- morph.vert uNoiseScale, rescaled for a unit-cube model
-local NOISE_AMT = 0.06
+-- morph.vert uNoiseScale, rescaled for a unit-cube model (+20%)
+local NOISE_AMT = 0.072
+
+-- model shrink so the body doesn't fill the whole canvas
+local MODEL_SCALE = 0.67
 
 -- sketch.js uLightPosition (200,-300,400), p5 y-down flipped to y-up
 local LIGHT = { 0.371, 0.557, 0.742 }
@@ -165,7 +168,7 @@ function M.render(model, grid, w, h, rx, ry, rz, bob, jitter)
     return keyz[p] < keyz[q]
   end)
 
-  local sw, sh = w * 0.42, h * 0.42
+  local sw, sh = w * 0.42 * MODEL_SCALE, h * 0.42 * MODEL_SCALE
   local ox, oy = w * 0.5, h * 0.5
   for k = 1, n do
     local f = faces[order[k]]

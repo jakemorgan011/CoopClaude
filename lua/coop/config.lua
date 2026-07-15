@@ -37,6 +37,8 @@ M.defaults = {
     border = 'none',
     follow = true,
     redock_ms = 4000,
+    ghost = true, -- fade when over the work site or near the cursor
+    ghost_alpha = 0.2, -- 0.0 invisible .. 1.0 opaque while ghosted
   },
   -- 'auto': claude's auto permission mode + coop CLI always allowed
   -- 'off':  normal prompting (only sane with the box visible)
