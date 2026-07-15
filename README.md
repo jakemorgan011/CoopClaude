@@ -109,6 +109,13 @@ waiting on you. `:CoopChat` summons the real terminal (permission prompts
 etc.) and it layers above the entity; `:CoopEntity` again dismisses the body
 (claude keeps running).
 
+Headless claude spawns with `--permission-mode auto` and the `coop` CLI
+pre-allowed (`claude_auto = 'auto'`), so routine pairing never prompts.
+Risky commands can still stall behind the invisible terminal — `:CoopChat`
+reveals the prompt. Extra CLI flags go in `setup({ claude_flags = {...} })`.
+One caveat: the workspace trust dialog still appears the FIRST time claude
+runs in a new project — `:CoopChat`, accept it once, done for that repo.
+
 ## token thrift
 
 While you code, the agent sits in `coop wait --for comment_added,...,summon`

@@ -35,6 +35,11 @@ M.defaults = {
     follow = true,
     redock_ms = 4000,
   },
+  -- 'auto': claude's auto permission mode + coop CLI always allowed
+  -- 'off':  normal prompting (only sane with the box visible)
+  claude_auto = 'auto',
+  -- extra argv for the claude CLI, yours to fill in setup()
+  claude_flags = {},
   comment_tag = '@claude',
   auto_attach = true,
   debounce_ms = 700,

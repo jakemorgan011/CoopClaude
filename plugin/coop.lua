@@ -62,8 +62,15 @@ vim.api.nvim_create_user_command('CoopSummon', function(cmd_opts)
   vim.notify('coop: claude summoned')
 end, { nargs = '*' })
 
+local AUTO_FLAGS = {
+  auto = { '--permission-mode', 'auto', '--allowedTools', 'Bash(coop:*)' },
+}
+
 local function claude_argv(fargs, bang)
+  local cfg = require('coop.config').get()
   local argv = { 'claude' }
+  vim.list_extend(argv, AUTO_FLAGS[cfg.claude_auto] or {})
+  vim.list_extend(argv, cfg.claude_flags or {})
   if #fargs > 0 then
     vim.list_extend(argv, fargs)
   elseif not bang then
