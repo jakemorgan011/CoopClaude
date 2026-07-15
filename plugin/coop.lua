@@ -69,8 +69,6 @@ local AUTO_FLAGS = {
 local function claude_argv(fargs, bang)
   local cfg = require('coop.config').get()
   local argv = { 'claude' }
-  vim.list_extend(argv, AUTO_FLAGS[cfg.claude_auto] or {})
-  vim.list_extend(argv, cfg.claude_flags or {})
   if #fargs > 0 then
     vim.list_extend(argv, fargs)
   elseif not bang then
@@ -78,6 +76,10 @@ local function claude_argv(fargs, bang)
       .. 'especially chat discipline: no greeting, no narration, work silently. '
       .. 'Check `coop status` and start the pairing loop.'
   end
+  -- flags AFTER the prompt: --allowedTools is variadic and eats
+  -- any bare argument that follows it
+  vim.list_extend(argv, cfg.claude_flags or {})
+  vim.list_extend(argv, AUTO_FLAGS[cfg.claude_auto] or {})
   return argv
 end
 
