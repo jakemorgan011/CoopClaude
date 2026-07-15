@@ -55,6 +55,9 @@ function M.hide()
   state.close_at = nil
   pcall(function()
     require('coop.chatbox').schedule_dock()
+    local entity = require('coop.entity')
+    entity.schedule_dock()
+    entity.set_state('idle')
   end)
 end
 
@@ -149,8 +152,25 @@ local function ensure_timer()
   end))
 end
 
-local function chatbox()
-  return require('coop.chatbox')
+-- the visible presences (chatbox float, entity) shadow the indicator
+local function presences()
+  return { require('coop.chatbox'), require('coop.entity') }
+end
+
+local function presence_pop(buf, row)
+  pcall(function()
+    for _, p in ipairs(presences()) do
+      p.pop(buf, row)
+    end
+  end)
+end
+
+local function presence_dock()
+  pcall(function()
+    for _, p in ipairs(presences()) do
+      p.schedule_dock()
+    end
+  end)
 end
 
 function M.show(buf, row, note)
@@ -160,20 +180,22 @@ function M.show(buf, row, note)
   state.mode = 'typing'
   state.close_at = nil
   ensure_timer()
+  presence_pop(buf, row)
   pcall(function()
-    chatbox().pop(buf, row)
+    require('coop.entity').set_state('typing')
   end)
 end
 
 function M.move(row)
   state.row = row
-  pcall(function()
-    chatbox().pop(state.buf, row)
-  end)
+  presence_pop(state.buf, row)
 end
 
 function M.set_mode(mode)
   state.mode = mode
+  pcall(function()
+    require('coop.entity').set_state(mode == 'waiting' and 'waiting' or 'typing')
+  end)
 end
 
 function M.finish(mode, note)
@@ -185,8 +207,9 @@ function M.finish(mode, note)
     state.note = note
   end
   state.close_at = util.uv.now() + config.get().popup.show_done_ms
+  presence_dock()
   pcall(function()
-    chatbox().schedule_dock()
+    require('coop.entity').set_state('idle')
   end)
 end
 

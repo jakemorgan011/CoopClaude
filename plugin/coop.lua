@@ -62,6 +62,11 @@ vim.api.nvim_create_user_command('CoopSummon', function(cmd_opts)
   vim.notify('coop: claude summoned')
 end, { nargs = '*' })
 
+vim.api.nvim_create_user_command('CoopEntity', function(cmd_opts)
+  coop().ensure_started()
+  require('coop.entity').toggle(cmd_opts.fargs[1])
+end, { nargs = '?', complete = 'file' })
+
 vim.api.nvim_create_user_command('CoopConfig', function(cmd_opts)
   local kv = {}
   for _, arg in ipairs(cmd_opts.fargs) do

@@ -182,6 +182,31 @@ nvim --server "$SOCK" --remote-expr "v:lua.require'coop.chatbox'.toggle()" >/dev
 CB=$(nvim --server "$SOCK" --remote-expr "string(v:lua.require'coop.chatbox'.is_open())")
 echo "$CB" | grep -qi 'false' && ok "chatbox toggle closes" || bad "chatbox toggle: $CB"
 
+echo "-- entity float"
+nvim --server "$SOCK" --remote-expr "v:lua.require'coop.entity'.open()" >/dev/null
+EN=$(nvim --server "$SOCK" --remote-expr "v:lua.require'coop.entity'.mode()")
+[ "$EN" = "dock" ] && ok "entity opens docked" || bad "entity mode: $EN"
+sleep 1
+FC=$(nvim --server "$SOCK" --remote-expr "v:lua.require'coop.entity'.frame_count()")
+[ "${FC:-0}" -gt 5 ] && ok "entity animating ($FC frames)" || bad "entity frames: $FC"
+BL=$(nvim --server "$SOCK" --remote-expr "getbufline(v:lua.require'coop.entity'.bufnr(), 1, 26)->join('')")
+echo "$BL" | grep -q '▀' && ok "halfblock pixels rendered" || bad "no pixels rendered"
+"$COOP" skip
+nvim --server "$SOCK" --remote-expr "appendbufline(bufnr('sample.lua'), 8, '-- @claude entity check')" >/dev/null
+wait_for 10 '"type":"comment_added"' || bad "entity comment event: $EV"
+EN=""
+for _ in $(seq 1 20); do
+  EN=$(nvim --server "$SOCK" --remote-expr "v:lua.require'coop.entity'.mode()")
+  [ "$EN" = "site" ] && break
+  sleep 0.2
+done
+[ "$EN" = "site" ] && ok "entity pops to comment site" || bad "entity did not pop: $EN"
+CID3=$(echo "$EV" | grep '"type":"comment_added"' | grep -o '"id":"c[0-9]*"' | head -1 | cut -d'"' -f4)
+[ -n "$CID3" ] && "$COOP" resolve "$CID3" >/dev/null
+nvim --server "$SOCK" --remote-expr "v:lua.require'coop.entity'.toggle()" >/dev/null
+EN=$(nvim --server "$SOCK" --remote-expr "string(v:lua.require'coop.entity'.is_open())")
+echo "$EN" | grep -qi 'false' && ok "entity toggle closes" || bad "entity toggle: $EN"
+
 echo "-- save"
 "$COOP" save | grep -q '"ok":true' && ok "save ok" || bad "save failed"
 grep -q 'farewell' "$FILE" && ok "saved to disk" || bad "disk file stale"

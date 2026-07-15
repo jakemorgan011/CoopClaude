@@ -26,6 +26,15 @@ M.defaults = {
     follow = true,
     redock_ms = 4000,
   },
+  entity = {
+    width = 32,
+    height = 13,
+    fps = 20,
+    obj = nil,
+    border = 'none',
+    follow = true,
+    redock_ms = 4000,
+  },
   comment_tag = '@claude',
   auto_attach = true,
   debounce_ms = 700,
@@ -78,6 +87,9 @@ function M.apply_kv(kv)
     elseif k:match('^chatbox_') then
       patch.chatbox = patch.chatbox or {}
       patch.chatbox[k:sub(9)] = val
+    elseif k:match('^entity_') then
+      patch.entity = patch.entity or {}
+      patch.entity[k:sub(8)] = val
     else
       patch[k] = val
     end
