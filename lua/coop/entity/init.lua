@@ -25,6 +25,7 @@ local state = {
   grid = nil,
   hl_cache = {},
   ghost = false,
+  tween = nil,
 }
 
 local function opts()
@@ -61,6 +62,10 @@ end
 
 function M.size()
   return state.w, state.h
+end
+
+function M.sliding()
+  return state.tween ~= nil
 end
 
 local function plugin_root()
@@ -174,6 +179,76 @@ local function update_ghost()
   set_ghost(r <= state.h + 2 and c >= vim.o.columns - state.w - 4)
 end
 
+-- where a landing spot sits in absolute screen cells (NW corner)
+local function target_screen_pos(kind, winid, row)
+  if kind == 'dock' then
+    return 0, vim.o.columns - state.w
+  end
+  local spos = vim.fn.screenpos(winid, row + 1, 1)
+  if not spos or spos.row == 0 then
+    return nil
+  end
+  local r = spos.row - 1 - state.h - 3
+  local c = spos.col - 1
+  r = math.max(0, math.min(r, vim.o.lines - state.h - 2))
+  c = math.max(0, math.min(c, vim.o.columns - state.w))
+  return r, c
+end
+
+local function final_conf(tw)
+  if tw.kind == 'dock' then
+    return dock_conf()
+  end
+  return site_conf(tw.winid, tw.row)
+end
+
+-- slide instead of teleport: fly editor-anchored, land on the real anchor
+local function glide(kind, winid, row)
+  local o = opts()
+  local ms = o.slide_ms or 0
+  local tr, tc = target_screen_pos(kind, winid, row)
+  if ms <= 0 or not tr then
+    state.tween = nil
+    pcall(api.nvim_win_set_config, state.win, final_conf({ kind = kind, winid = winid, row = row }))
+    return
+  end
+  local pos = api.nvim_win_get_position(state.win)
+  state.tween = {
+    kind = kind,
+    winid = winid,
+    row = row,
+    fr = pos[1],
+    fc = pos[2],
+    tr = tr,
+    tc = tc,
+    t = 0,
+    steps = math.max(1, math.floor(ms * o.fps / 1000)),
+  }
+end
+
+local function tween_step()
+  local tw = state.tween
+  if not tw then
+    return
+  end
+  tw.t = tw.t + 1
+  local u = tw.t / tw.steps
+  if u >= 1 then
+    state.tween = nil
+    pcall(api.nvim_win_set_config, state.win, final_conf(tw))
+    return
+  end
+  local e = 1 - (1 - u) ^ 3
+  pcall(api.nvim_win_set_config, state.win, {
+    relative = 'editor',
+    anchor = 'NW',
+    row = tw.fr + (tw.tr - tw.fr) * e,
+    col = tw.fc + (tw.tc - tw.fc) * e,
+    width = state.w,
+    height = state.h,
+  })
+end
+
 local function paint()
   local w, rows = state.w, state.h
   local grid = state.grid
@@ -231,6 +306,7 @@ local function tick()
   if not (win_valid() and state.buf and api.nvim_buf_is_valid(state.buf)) then
     return
   end
+  tween_step()
   if state.anim ~= 'waiting' then
     state.frame = state.frame + (state.anim == 'typing' and 3 or 1)
   end
@@ -254,7 +330,7 @@ function M.dock()
   if not win_valid() then
     return
   end
-  pcall(api.nvim_win_set_config, state.win, dock_conf())
+  glide('dock')
   state.mode = 'dock'
   update_ghost()
 end
@@ -288,12 +364,10 @@ function M.pop(buf, row)
     return
   end
   stop_redock()
-  local ok = pcall(api.nvim_win_set_config, state.win, site_conf(winid, row))
-  if ok then
-    state.mode = 'site'
-    state.site = { win = winid, row = row }
-    set_ghost(true)
-  end
+  glide('site', winid, row)
+  state.mode = 'site'
+  state.site = { win = winid, row = row }
+  set_ghost(true)
 end
 
 function M.set_state(anim)
@@ -359,6 +433,7 @@ function M.close()
   state.win = nil
   state.mode = nil
   state.site = nil
+  state.tween = nil
 end
 
 function M.open(path)

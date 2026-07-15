@@ -12,6 +12,7 @@ require('coop').setup({
     highlight_ms = 20,
   },
   popup = { show_done_ms = 50 },
+  entity = { slide_ms = 1500 },
   debounce_ms = 150,
 })
 require('coop').ensure_started()

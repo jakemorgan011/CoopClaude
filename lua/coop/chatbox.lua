@@ -12,6 +12,7 @@ local state = {
   site = nil, -- { win = winid, row = row }
   redock_timer = nil,
   hooked = false,
+  killing = false,
 }
 
 local function opts()
@@ -192,6 +193,18 @@ function M.toggle()
   end
 end
 
+-- kill the claude process outright (window, buffer, job)
+function M.shutdown()
+  M.close()
+  if term_alive() then
+    local job = vim.b[state.term_buf].terminal_job_id
+    if job then
+      state.killing = true
+      pcall(vim.fn.jobstop, job)
+    end
+  end
+end
+
 local function spawn_term(argv, env)
   state.term_buf = api.nvim_create_buf(false, true)
   vim.bo[state.term_buf].bufhidden = 'hide'
@@ -212,7 +225,10 @@ local function spawn_term(argv, env)
       if buf and api.nvim_buf_is_valid(buf) then
         pcall(api.nvim_buf_delete, buf, { force = true })
       end
-      vim.notify('coop: claude exited')
+      if not state.killing then
+        vim.notify('coop: claude exited')
+      end
+      state.killing = false
     end,
   })
 end

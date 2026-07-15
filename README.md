@@ -92,7 +92,8 @@ If you type in insert mode near where Claude is typing, it pauses. If you edit
 the exact region it's writing, its op cancels and it re-reads.
 
 Commands: `:CoopStart` `:CoopStop` `:CoopStatus` `:CoopAttach` `:CoopClaude`
-`:CoopChat` `:CoopEntity [model.obj]` `:CoopSummon [msg]` `:CoopConfig cps=60`
+`:CoopChat` `:CoopEntity [model.obj]` `:CoopKill` `:CoopSummon [msg]`
+`:CoopConfig cps=60`
 (live tuning — same keys as `coop config`, plus `autosave=false`,
 `popup=false`, `chatbox_width=80`, `entity_fps=30`)
 
@@ -111,6 +112,11 @@ backdrop. The float sizes itself as a ratio of your terminal and grows with
 it: `entity_scale` (0.25 = a quarter of each dimension; 0 = fixed
 width/height). `entity_spin` scales rotation speed. All live-tunable:
 `:CoopConfig entity_scale=0.35 entity_spin=0.2`.
+
+The entity doesn't teleport — it slides to wherever it's headed (comment,
+work site, back to its corner) over `entity_slide_ms` (350; 0 to teleport),
+easing out as it lands. `:CoopKill` tears the whole thing down: body
+dismissed, hidden claude process stopped.
 
 When the entity hovers over the work site, or your cursor wanders into its
 corner, it ghosts: the backdrop drops out and the body fades to

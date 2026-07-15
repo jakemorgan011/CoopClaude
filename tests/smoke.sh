@@ -211,6 +211,11 @@ done
 [ "$EN" = "site" ] && ok "entity pops to comment site" || bad "entity did not pop: $EN"
 WB=$(nvim --server "$SOCK" --remote-expr "getwinvar(v:lua.require'coop.entity'.win(), '&winblend')")
 [ "$WB" = "80" ] && ok "entity ghosts over the work site" || bad "site winblend: $WB"
+SL=$(nvim --server "$SOCK" --remote-expr "string(v:lua.require'coop.entity'.sliding())")
+echo "$SL" | grep -qi 'true' && ok "entity slides to the site" || bad "no slide in flight: $SL"
+sleep 2
+REL=$(nvim --server "$SOCK" --remote-expr "nvim_win_get_config(v:lua.require'coop.entity'.win()).relative")
+[ "$REL" = "win" ] && ok "entity lands win-anchored" || bad "landed relative: $REL"
 CID3=$(echo "$EV" | grep '"type":"comment_added"' | grep -o '"id":"c[0-9]*"' | head -1 | cut -d'"' -f4)
 [ -n "$CID3" ] && "$COOP" resolve "$CID3" >/dev/null
 
@@ -241,6 +246,14 @@ fi
 nvim --server "$SOCK" --remote-expr "v:lua.require'coop.entity'.toggle()" >/dev/null
 EN=$(nvim --server "$SOCK" --remote-expr "string(v:lua.require'coop.entity'.is_open())")
 echo "$EN" | grep -qi 'false' && ok "entity toggle closes" || bad "entity toggle: $EN"
+
+echo "-- CoopKill"
+nvim --server "$SOCK" --remote-expr "execute('CoopKill')" >/dev/null
+sleep 0.5
+KT=$(nvim --server "$SOCK" --remote-expr "string(v:lua.require'coop.chatbox'.has_terminal())")
+echo "$KT" | grep -qi 'false' && ok "CoopKill stops the claude terminal" || bad "terminal survives: $KT"
+KE=$(nvim --server "$SOCK" --remote-expr "string(v:lua.require'coop.entity'.is_open())")
+echo "$KE" | grep -qi 'false' && ok "CoopKill leaves no entity" || bad "entity survives: $KE"
 
 echo "-- save"
 "$COOP" save | grep -q '"ok":true' && ok "save ok" || bad "save failed"
