@@ -38,6 +38,10 @@ function M.is_open()
   return win_valid()
 end
 
+function M.has_terminal()
+  return term_alive()
+end
+
 local function dock_conf()
   local o = opts()
   return {

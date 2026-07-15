@@ -98,17 +98,16 @@ Commands: `:CoopStart` `:CoopStop` `:CoopStatus` `:CoopAttach` `:CoopClaude`
 
 ## entity mode
 
-```
-:CoopEntity      -- the body appears (bundled spiky.obj, or pass a path)
-:CoopClaude      -- claude spawns HEADLESS behind it; no box appears
-```
+`:CoopEntity` is the whole package: the body appears (bundled spiky.obj, or
+pass a path) AND claude spawns headless behind it — no box, one command.
+`:CoopEntity!` skips the agent (lava lamp mode); `:CoopClaude` also works in
+either order and stays boxless while the entity is up.
 
-The spinning obj is now the whole presence: idle-bobs top-right, swoops to
+The spinning obj is the whole presence: idle-bobs top-right, swoops to
 `@claude` comments and the work site, spins fast while typing, freezes when
 waiting on you. `:CoopChat` summons the real terminal (permission prompts
-etc.) and it layers above the entity; `:CoopEntity` again dismisses the body.
-Order matters only for the spawn: if the box is already open when the entity
-arrives, the box closes but claude keeps running.
+etc.) and it layers above the entity; `:CoopEntity` again dismisses the body
+(claude keeps running).
 
 ## token thrift
 

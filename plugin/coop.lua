@@ -62,10 +62,43 @@ vim.api.nvim_create_user_command('CoopSummon', function(cmd_opts)
   vim.notify('coop: claude summoned')
 end, { nargs = '*' })
 
+local function claude_argv(fargs, bang)
+  local argv = { 'claude' }
+  if #fargs > 0 then
+    vim.list_extend(argv, fargs)
+  elseif not bang then
+    argv[#argv + 1] = 'Run `coop brief` and follow those instructions exactly, '
+      .. 'especially chat discipline: no greeting, no narration, work silently. '
+      .. 'Check `coop status` and start the pairing loop.'
+  end
+  return argv
+end
+
+local function claude_env()
+  return {
+    PATH = plugin_root() .. '/bin:' .. (vim.env.PATH or ''),
+    COOP_NVIM = vim.v.servername,
+  }
+end
+
+-- :CoopEntity = the whole package: body up, claude spawned behind it.
+-- :CoopEntity! = body only, no agent (lava lamp mode)
 vim.api.nvim_create_user_command('CoopEntity', function(cmd_opts)
   coop().ensure_started()
-  require('coop.entity').toggle(cmd_opts.fargs[1])
-end, { nargs = '?', complete = 'file' })
+  local entity = require('coop.entity')
+  if entity.is_open() then
+    entity.close()
+    return
+  end
+  if not entity.open(cmd_opts.fargs[1]) then
+    return
+  end
+  local box = require('coop.chatbox')
+  if not cmd_opts.bang and not box.has_terminal() then
+    box.spawn(claude_argv({}, false), claude_env())
+    vim.notify('coop: entity up, claude running behind it (:CoopChat for the box)')
+  end
+end, { nargs = '?', bang = true, complete = 'file' })
 
 vim.api.nvim_create_user_command('CoopConfig', function(cmd_opts)
   local kv = {}
@@ -83,25 +116,13 @@ end, { nargs = '+' })
 
 vim.api.nvim_create_user_command('CoopClaude', function(cmd_opts)
   coop().ensure_started()
-  local bin = plugin_root() .. '/bin'
-  local argv = { 'claude' }
-  if #cmd_opts.fargs > 0 then
-    vim.list_extend(argv, cmd_opts.fargs)
-  elseif not cmd_opts.bang then
-    argv[#argv + 1] = 'Run `coop brief` and follow those instructions exactly, '
-      .. 'especially chat discipline: no greeting, no narration, work silently. '
-      .. 'Check `coop status` and start the pairing loop.'
-  end
   local box = require('coop.chatbox')
-  local env = {
-    PATH = bin .. ':' .. (vim.env.PATH or ''),
-    COOP_NVIM = vim.v.servername,
-  }
+  local argv = claude_argv(cmd_opts.fargs, cmd_opts.bang)
   if require('coop.entity').is_open() then
-    box.spawn(argv, env)
+    box.spawn(argv, claude_env())
     vim.notify('coop: claude running behind the entity (:CoopChat for the box)')
   else
-    box.open(argv, env)
+    box.open(argv, claude_env())
   end
 end, { nargs = '*', bang = true })
 
