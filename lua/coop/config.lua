@@ -27,19 +27,19 @@ M.defaults = {
     redock_ms = 4000,
   },
   entity = {
-    scale = 0.25, -- ratio of the terminal; the entity grows with the window
+    scale = 0.35, -- ratio of the terminal; the entity grows with the window
     width = 32, -- fixed size fallback, used when scale = 0
     height = 13,
     spin = 0.35, -- rotation speed multiplier
-    fps = 20,
+    fps = 22,
     obj = nil, -- defaults to bundled cuby.obj
     bg = nil, -- background bmp; 'none' for transparent, defaults to bluesky
     border = 'none',
     follow = true,
     redock_ms = 4000,
     ghost = true, -- fade when over the work site or near the cursor
-    ghost_alpha = 0.2, -- 0.0 invisible .. 1.0 opaque while ghosted
-    slide_ms = 350, -- travel time between spots; 0 teleports
+    ghost_alpha = 0.01, -- 0.0 invisible .. 1.0 opaque while ghosted
+    slide_ms = 250, -- travel time between spots; 0 teleports
   },
   -- 'auto': claude's auto permission mode + coop CLI always allowed
   -- 'off':  normal prompting (only sane with the box visible)
@@ -49,7 +49,7 @@ M.defaults = {
   comment_tag = '@claude',
   auto_attach = true,
   debounce_ms = 700,
-  checktime_interval_ms = 2000,
+  checktime_interval_ms = 1250,
 }
 
 M.opts = vim.deepcopy(M.defaults)
