@@ -92,8 +92,23 @@ If you type in insert mode near where Claude is typing, it pauses. If you edit
 the exact region it's writing, its op cancels and it re-reads.
 
 Commands: `:CoopStart` `:CoopStop` `:CoopStatus` `:CoopAttach` `:CoopClaude`
-`:CoopChat` `:CoopSummon [msg]` `:CoopConfig cps=60` (live tuning — same keys
-as `coop config`, plus `autosave=false`, `popup=false`, `chatbox_width=80`)
+`:CoopChat` `:CoopEntity [model.obj]` `:CoopSummon [msg]` `:CoopConfig cps=60`
+(live tuning — same keys as `coop config`, plus `autosave=false`,
+`popup=false`, `chatbox_width=80`, `entity_fps=30`)
+
+## entity mode
+
+```
+:CoopEntity      -- the body appears (bundled spiky.obj, or pass a path)
+:CoopClaude      -- claude spawns HEADLESS behind it; no box appears
+```
+
+The spinning obj is now the whole presence: idle-bobs top-right, swoops to
+`@claude` comments and the work site, spins fast while typing, freezes when
+waiting on you. `:CoopChat` summons the real terminal (permission prompts
+etc.) and it layers above the entity; `:CoopEntity` again dismisses the body.
+Order matters only for the spawn: if the box is already open when the entity
+arrives, the box closes but claude keeps running.
 
 ## token thrift
 

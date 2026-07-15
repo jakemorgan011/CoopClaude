@@ -188,24 +188,16 @@ function M.toggle()
   end
 end
 
-function M.open(argv, env)
-  hook()
-  if M.focus() then
-    return
-  end
-  if term_alive() then
-    show(true)
-    vim.cmd('startinsert')
-    return
-  end
+local function spawn_term(argv, env)
   state.term_buf = api.nvim_create_buf(false, true)
   vim.bo[state.term_buf].bufhidden = 'hide'
-  show(true)
-  if vim.fn.has('nvim-0.11') == 1 then
-    vim.fn.jobstart(argv, { term = true, env = env })
-  else
-    vim.fn.termopen(argv, { env = env })
-  end
+  api.nvim_buf_call(state.term_buf, function()
+    if vim.fn.has('nvim-0.11') == 1 then
+      vim.fn.jobstart(argv, { term = true, env = env })
+    else
+      vim.fn.termopen(argv, { env = env })
+    end
+  end)
   api.nvim_create_autocmd('TermClose', {
     buffer = state.term_buf,
     once = true,
@@ -216,8 +208,28 @@ function M.open(argv, env)
       if buf and api.nvim_buf_is_valid(buf) then
         pcall(api.nvim_buf_delete, buf, { force = true })
       end
+      vim.notify('coop: claude exited')
     end,
   })
+end
+
+-- start claude without showing the box (the entity is the face)
+function M.spawn(argv, env)
+  hook()
+  if not term_alive() then
+    spawn_term(argv, env)
+  end
+end
+
+function M.open(argv, env)
+  hook()
+  if M.focus() then
+    return
+  end
+  if not term_alive() then
+    spawn_term(argv, env)
+  end
+  show(true)
   vim.cmd('startinsert')
 end
 

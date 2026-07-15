@@ -276,6 +276,13 @@ function M.open(path)
   if win_valid() then
     return true
   end
+  -- the entity IS the presence; the chatbox window yields (claude keeps running)
+  pcall(function()
+    local box = require('coop.chatbox')
+    if box.is_open() then
+      box.close()
+    end
+  end)
   local o = opts()
   path = path or o.obj or (plugin_root() .. '/assets/spiky.obj')
   local model, err = require('coop.entity.obj').load(path)

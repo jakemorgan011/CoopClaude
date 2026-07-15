@@ -92,10 +92,17 @@ vim.api.nvim_create_user_command('CoopClaude', function(cmd_opts)
       .. 'especially chat discipline: no greeting, no narration, work silently. '
       .. 'Check `coop status` and start the pairing loop.'
   end
-  require('coop.chatbox').open(argv, {
+  local box = require('coop.chatbox')
+  local env = {
     PATH = bin .. ':' .. (vim.env.PATH or ''),
     COOP_NVIM = vim.v.servername,
-  })
+  }
+  if require('coop.entity').is_open() then
+    box.spawn(argv, env)
+    vim.notify('coop: claude running behind the entity (:CoopChat for the box)')
+  else
+    box.open(argv, env)
+  end
 end, { nargs = '*', bang = true })
 
 vim.api.nvim_create_user_command('CoopChat', function()

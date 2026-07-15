@@ -158,7 +158,10 @@ R=$("$COOP" buffer --range 3,4)
 echo "$R" | head -1 | grep -q '^ *3' && ok "range starts at line 3" || bad "range start wrong: $R"
 
 echo "-- chatbox float"
-nvim --server "$SOCK" --remote-expr "v:lua.require'coop.chatbox'.open(['sh', '-c', 'sleep 60'], {'COOP_TEST': '1'})" >/dev/null
+nvim --server "$SOCK" --remote-expr "v:lua.require'coop.chatbox'.spawn(['sh', '-c', 'sleep 120'], {'COOP_TEST': '1'})" >/dev/null
+CB=$(nvim --server "$SOCK" --remote-expr "string(v:lua.require'coop.chatbox'.is_open())")
+echo "$CB" | grep -qi 'false' && ok "spawn keeps box hidden" || bad "spawn showed box: $CB"
+nvim --server "$SOCK" --remote-expr "v:lua.require'coop.chatbox'.open(['sh', '-c', 'sleep 120'], {'COOP_TEST': '1'})" >/dev/null
 CB=$(nvim --server "$SOCK" --remote-expr "v:lua.require'coop.chatbox'.mode()")
 [ "$CB" = "dock" ] && ok "chatbox opens docked" || bad "chatbox open mode: $CB"
 CFG=$(nvim --server "$SOCK" --remote-expr "string(nvim_win_get_config(v:lua.require'coop.chatbox'.win()))")
@@ -183,7 +186,10 @@ CB=$(nvim --server "$SOCK" --remote-expr "string(v:lua.require'coop.chatbox'.is_
 echo "$CB" | grep -qi 'false' && ok "chatbox toggle closes" || bad "chatbox toggle: $CB"
 
 echo "-- entity float"
+nvim --server "$SOCK" --remote-expr "v:lua.require'coop.chatbox'.toggle()" >/dev/null
 nvim --server "$SOCK" --remote-expr "v:lua.require'coop.entity'.open()" >/dev/null
+CB=$(nvim --server "$SOCK" --remote-expr "string(v:lua.require'coop.chatbox'.is_open())")
+echo "$CB" | grep -qi 'false' && ok "entity evicts chatbox window" || bad "chatbox still up: $CB"
 EN=$(nvim --server "$SOCK" --remote-expr "v:lua.require'coop.entity'.mode()")
 [ "$EN" = "dock" ] && ok "entity opens docked" || bad "entity mode: $EN"
 sleep 1
