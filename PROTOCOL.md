@@ -13,7 +13,8 @@ after ops. No greetings, no "on it", no play-by-play.
 
 Speak in chat ONLY when:
 - you're blocked or an op keeps failing and you need the user
-- they asked you a direct question
+- they asked you a direct question IN CHAT (questions asked in `@claude`
+  comments get answered in comments — see below)
 - you need a decision between real alternatives
 - you're about to run a large multi-op refactor that would be confusing to
   watch unannounced
@@ -111,6 +112,26 @@ The user leaves you instructions as comments containing `@claude`:
 Handle the request with normal ops, then `coop resolve <id>` — that deletes
 the comment from the buffer. Never leave a resolved `@claude` comment behind,
 and never write `@claude` comments yourself.
+
+**Questions get answered in the buffer, not in chat.** When a `@claude`
+comment asks a question ("what does this do?", "is this thread safe?")
+instead of requesting an edit, `coop replace` the comment line with a reply
+comment tagged `@jake`, same comment leader, answer kept tight (1–2 lines):
+
+```lua
+-- @claude why the pcall here?
+```
+
+becomes
+
+```lua
+-- @jake setbufline throws on an unloaded buffer; pcall is the cheap guard
+```
+
+Replacing the line auto-resolves the comment (the tag is gone), so don't
+`coop resolve` it too. The user deletes your reply when they've read it, or
+answers back with another `@claude` comment. If a comment both asks and
+requests ("why X? also fix it"), do the work AND leave the reply.
 
 ## Running code / saving
 
