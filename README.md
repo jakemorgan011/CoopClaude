@@ -98,10 +98,19 @@ Commands: `:CoopStart` `:CoopStop` `:CoopStatus` `:CoopAttach` `:CoopClaude`
 
 ## entity mode
 
-`:CoopEntity` is the whole package: the body appears (bundled spiky.obj, or
-pass a path) AND claude spawns headless behind it — no box, one command.
-`:CoopEntity!` skips the agent (lava lamp mode); `:CoopClaude` also works in
-either order and stays boxless while the entity is up.
+`:CoopEntity` is the whole package: the body appears AND claude spawns
+headless behind it — no box, one command. `:CoopEntity!` skips the agent
+(lava lamp mode); `:CoopClaude` also works in either order and stays boxless
+while the entity is up.
+
+The default body is the shader_testing look: cuby.obj under the morph
+shader's 6-band posterize with its every-10-frames glitch displacement,
+slow-spinning over the bluesky backdrop. `:CoopEntity <model.obj>` swaps the
+model; `entity = { bg = 'none' }` (or a path to a 24-bit .bmp) swaps the
+backdrop. The float sizes itself as a ratio of your terminal and grows with
+it: `entity_scale` (0.25 = a quarter of each dimension; 0 = fixed
+width/height). `entity_spin` scales rotation speed. All live-tunable:
+`:CoopConfig entity_scale=0.35 entity_spin=0.2`.
 
 The spinning obj is the whole presence: idle-bobs top-right, swoops to
 `@claude` comments and the work site, spins fast while typing, freezes when

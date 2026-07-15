@@ -10,7 +10,11 @@ local M = {}
 local state = {
   buf = nil,
   win = nil,
+  w = 0,
+  h = 0,
   model = nil,
+  bg_img = nil,
+  bg_grid = nil,
   timer = nil,
   frame = 0,
   anim = 'idle', -- 'idle' | 'typing' | 'waiting'
@@ -54,9 +58,45 @@ function M.is_open()
   return win_valid()
 end
 
+function M.size()
+  return state.w, state.h
+end
+
 local function plugin_root()
   local src = debug.getinfo(1, 'S').source:sub(2)
   return vim.fn.fnamemodify(src, ':h:h:h:h')
+end
+
+-- scale > 0: the entity is a ratio of the terminal and grows with it
+local function calc_size()
+  local o = opts()
+  if (o.scale or 0) > 0 then
+    local w = math.max(16, math.floor(vim.o.columns * o.scale + 0.5))
+    local h = math.max(8, math.floor(vim.o.lines * o.scale + 0.5))
+    return math.min(w, vim.o.columns - 2), math.min(h, vim.o.lines - 4)
+  end
+  return o.width, o.height
+end
+
+local function build_bg()
+  if not state.bg_img then
+    state.bg_grid = nil
+    return
+  end
+  local img = state.bg_img
+  local w, h2 = state.w, state.h * 2
+  local g = {}
+  for r = 1, h2 do
+    local sy = math.max(1, math.min(img.h, math.ceil(r * img.h / h2)))
+    local src = img.rows[sy]
+    local row = {}
+    for c = 1, w do
+      local sx = math.max(1, math.min(img.w, math.ceil(c * img.w / w)))
+      row[c] = src[sx]
+    end
+    g[r] = row
+  end
+  state.bg_grid = g
 end
 
 local function dock_conf()
@@ -66,8 +106,8 @@ local function dock_conf()
     anchor = 'NE',
     row = 0,
     col = vim.o.columns,
-    width = o.width,
-    height = o.height,
+    width = state.w,
+    height = state.h,
     style = 'minimal',
     border = o.border,
     zindex = 54,
@@ -84,8 +124,8 @@ local function site_conf(winid, row)
     anchor = 'SW',
     row = -3,
     col = 0,
-    width = o.width,
-    height = o.height,
+    width = state.w,
+    height = state.h,
     style = 'minimal',
     border = o.border,
     zindex = 54,
@@ -108,35 +148,35 @@ end
 local UPPER = '\226\150\128' -- ▀
 local LOWER = '\226\150\132' -- ▄
 
-local function cell_of(top, bot)
-  if top > 0 and bot > 0 then
-    return UPPER, raster.colors[top], raster.colors[bot]
-  elseif top > 0 then
-    return UPPER, raster.colors[top], nil
-  elseif bot > 0 then
-    return LOWER, raster.colors[bot], nil
-  end
-  return ' ', nil, nil
-end
-
 local function paint()
-  local o = opts()
-  local w, rows = o.width, o.height
+  local w, rows = state.w, state.h
   local grid = state.grid
+  local bg = state.bg_grid
   local lines = {}
   local runs = {}
 
   for r = 1, rows do
     local top_row = grid[r * 2 - 1]
     local bot_row = grid[r * 2]
+    local bg_top = bg and bg[r * 2 - 1]
+    local bg_bot = bg and bg[r * 2]
     local chars = {}
     local byte_col = 0
     local run = nil
     for c = 1, w do
-      local ch, fg, bg = cell_of(top_row[c], bot_row[c])
+      local top = top_row[c] > 0 and raster.colors[top_row[c]] or (bg_top and bg_top[c])
+      local bot = bot_row[c] > 0 and raster.colors[bot_row[c]] or (bg_bot and bg_bot[c])
+      local ch, fg, bgc
+      if top then
+        ch, fg, bgc = UPPER, top, bot
+      elseif bot then
+        ch, fg, bgc = LOWER, bot, nil
+      else
+        ch, fg, bgc = ' ', nil, nil
+      end
       chars[c] = ch
       if fg then
-        local hl = hl_for(fg, bg)
+        local hl = hl_for(fg, bgc)
         if run and run.hl == hl and run.stop == byte_col then
           run.stop = byte_col + #ch
         else
@@ -169,9 +209,10 @@ local function tick()
     state.frame = state.frame + (state.anim == 'typing' and 3 or 1)
   end
   local o = opts()
-  local f = state.frame
-  local bob = state.anim == 'idle' and math.sin(f * 0.08) * 0.08 or 0
-  raster.render(state.model, state.grid, o.width, o.height * 2, f * 0.011, f * 0.017, f * 0.007, bob)
+  local f = state.frame * (o.spin or 1)
+  local bob = state.anim == 'idle' and math.sin(state.frame * 0.04) * 0.06 or 0
+  local jitter = math.floor(state.frame / 10)
+  raster.render(state.model, state.grid, state.w, state.h * 2, f * 0.011, f * 0.017, f * 0.007, bob, jitter)
   paint()
 end
 
@@ -233,6 +274,22 @@ function M.set_state(anim)
   end
 end
 
+local function resize()
+  if not win_valid() then
+    return
+  end
+  local w, h = calc_size()
+  if w ~= state.w or h ~= state.h then
+    state.w, state.h = w, h
+    state.grid = raster.new_grid(w, h * 2)
+    build_bg()
+    pcall(api.nvim_win_set_config, state.win, { width = w, height = h })
+  end
+  if state.mode == 'dock' then
+    M.dock()
+  end
+end
+
 local function on_comment(e)
   local buf = vim.fn.bufnr(e.file)
   if buf ~= -1 then
@@ -251,9 +308,7 @@ local function hook()
   events.on('comment_updated', on_comment)
   api.nvim_create_autocmd('VimResized', {
     callback = function()
-      if state.mode == 'dock' then
-        M.dock()
-      end
+      resize()
     end,
   })
 end
@@ -284,14 +339,26 @@ function M.open(path)
     end
   end)
   local o = opts()
-  path = path or o.obj or (plugin_root() .. '/assets/spiky.obj')
+  local root = plugin_root()
+  path = path or o.obj or (root .. '/assets/cuby.obj')
   local model, err = require('coop.entity.obj').load(path)
   if not model then
     vim.notify('coop: ' .. err, vim.log.levels.ERROR)
     return false
   end
   state.model = model
-  state.grid = raster.new_grid(o.width, o.height * 2)
+  state.bg_img = nil
+  if o.bg ~= 'none' then
+    local img, bg_err = require('coop.entity.bmp').load(o.bg or (root .. '/assets/bluesky.bmp'))
+    if img then
+      state.bg_img = img
+    elseif o.bg then
+      vim.notify('coop: ' .. bg_err, vim.log.levels.WARN)
+    end
+  end
+  state.w, state.h = calc_size()
+  state.grid = raster.new_grid(state.w, state.h * 2)
+  build_bg()
   if not (state.buf and api.nvim_buf_is_valid(state.buf)) then
     state.buf = api.nvim_create_buf(false, true)
     vim.bo[state.buf].bufhidden = 'hide'

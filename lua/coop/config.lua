@@ -27,10 +27,13 @@ M.defaults = {
     redock_ms = 4000,
   },
   entity = {
-    width = 32,
+    scale = 0.25, -- ratio of the terminal; the entity grows with the window
+    width = 32, -- fixed size fallback, used when scale = 0
     height = 13,
+    spin = 0.35, -- rotation speed multiplier
     fps = 20,
-    obj = nil,
+    obj = nil, -- defaults to bundled cuby.obj
+    bg = nil, -- background bmp; 'none' for transparent, defaults to bluesky
     border = 'none',
     follow = true,
     redock_ms = 4000,

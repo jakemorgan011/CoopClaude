@@ -1,30 +1,34 @@
 --[[
-  software cel rasterizer for the entity float
+  software rasterizer for the entity float
+  look ported from shader_testing sketch.js (morph.vert + morph.frag)
 
      model verts (unit cube)
-          |  rotate xyz (frame-driven, all 3 axes)
+          |  glitch displacement (rand re-rolled every 10 frames)
+          |  rotate xyz (slow, frame-driven)
           v
-     view space ---- face normal -> lambert -> band (1..4)
-          |  ortho project
+     view space -- clean normal -> lambert * 0.575 -> band (1..6)
+          |  ortho project (displaced)
           v
      pixel grid W x H (H = 2 * float rows, half-block pixels)
           |  painter's sort far -> near, backface cull
           v
-     grid[row][col] = band index (0 = empty)
+     grid[row][col] = band index (0 = empty / background)
 ]]
 
 local M = {}
 
--- house palette: 4-band toon from ps_site2/toon.frag
-M.colors = { '#f5f5f5', '#dedede', '#9c9c9c', '#f2334d' }
+-- morph.frag posterize ramp: warm whites down to ink
+M.colors = { '#ebebf5', '#e6e6e6', '#d6d6d6', '#ababab', '#36364f', '#1a1a1a' }
 
--- half-lambert thresholds: t = dot * 0.5 + 0.5, so backfacing-from-light
--- still lands in band 3 unless it's really in the hole
-local BAND_HI = 0.80
-local BAND_MID = 0.62
-local BAND_LO = 0.38
+-- morph.frag: intensity = lambert * 0.575, banded at these thresholds
+local SCALE_I = 0.575
+local BANDS = { 0.45, 0.35, 0.30, 0.20, 0.15 }
 
-local LIGHT = { 0.42, 0.78, 0.46 }
+-- morph.vert uNoiseScale, rescaled for a unit-cube model
+local NOISE_AMT = 0.06
+
+-- sketch.js uLightPosition (200,-300,400), p5 y-down flipped to y-up
+local LIGHT = { 0.371, 0.557, 0.742 }
 
 local sqrt = math.sqrt
 local floor = math.floor
@@ -32,14 +36,18 @@ local min = math.min
 local max = math.max
 
 local function band_of(t)
-  if t > BAND_HI then
-    return 1
-  elseif t > BAND_MID then
-    return 2
-  elseif t > BAND_LO then
-    return 3
+  for i = 1, #BANDS do
+    if t > BANDS[i] then
+      return i
+    end
   end
-  return 4
+  return 6
+end
+
+-- glsl: fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453)
+local function grand(x, y)
+  local v = math.sin(x * 12.9898 + y * 78.233) * 43758.5453
+  return v - floor(v)
 end
 
 local ll = sqrt(LIGHT[1] ^ 2 + LIGHT[2] ^ 2 + LIGHT[3] ^ 2)
@@ -83,15 +91,18 @@ local function fill(grid, w, h, x1, y1, x2, y2, x3, y3, band)
 end
 
 -- reused across frames to keep the gc quiet
-local tx, ty, tz = {}, {}, {}
+local dtx, dty, dtz = {}, {}, {}
+local ctx_, cty_, ctz_ = {}, {}, {}
 local order, keyz, bands = {}, {}, {}
 
-function M.render(model, grid, w, h, rx, ry, rz, bob)
+-- jitter: floor(frame/10), 0 disables the glitch displacement
+function M.render(model, grid, w, h, rx, ry, rz, bob, jitter)
   local verts, faces = model.verts, model.faces
   local cx, sx = math.cos(rx), math.sin(rx)
   local cy, sy = math.cos(ry), math.sin(ry)
   local cz, sz = math.cos(rz), math.sin(rz)
   bob = bob or 0
+  jitter = jitter or 0
 
   for r = 1, h do
     local row = grid[r]
@@ -100,34 +111,49 @@ function M.render(model, grid, w, h, rx, ry, rz, bob)
     end
   end
 
-  for i = 1, #verts do
-    local v = verts[i]
-    local x, y, z = v[1], v[2], v[3]
+  local function rot(x, y, z, out_x, out_y, out_z, i)
     local y1 = y * cx - z * sx
     local z1 = y * sx + z * cx
     local x2 = x * cy + z1 * sy
     local z2 = -x * sy + z1 * cy
-    tx[i] = x2 * cz - y1 * sz
-    ty[i] = x2 * sz + y1 * cz + bob
-    tz[i] = z2
+    out_x[i] = x2 * cz - y1 * sz
+    out_y[i] = x2 * sz + y1 * cz
+    out_z[i] = z2
+  end
+
+  for i = 1, #verts do
+    local v = verts[i]
+    local x, y, z = v[1], v[2], v[3]
+    rot(x, y, z, ctx_, cty_, ctz_, i)
+    if jitter > 0 then
+      x = x + grand(2.44 + y * jitter, 0.55 + x) * NOISE_AMT
+      y = y + grand(200.55 + x, 15.3 + y * jitter) * NOISE_AMT
+      z = z + grand(0.5 * y * jitter, 41023.4 * z) * NOISE_AMT
+    end
+    rot(x, y, z, dtx, dty, dtz, i)
+    dty[i] = dty[i] + bob
   end
 
   local n = 0
   for i = 1, #faces do
     local f = faces[i]
     local a, b, c = f[1], f[2], f[3]
-    local ux, uy, uz = tx[b] - tx[a], ty[b] - ty[a], tz[b] - tz[a]
-    local vx, vy, vz = tx[c] - tx[a], ty[c] - ty[a], tz[c] - tz[a]
-    local nx = uy * vz - uz * vy
-    local ny = uz * vx - ux * vz
-    local nz = ux * vy - uy * vx
-    if nz > 0 then
+    local ux, uy, uz = dtx[b] - dtx[a], dty[b] - dty[a], dtz[b] - dtz[a]
+    local vx, vy, vz = dtx[c] - dtx[a], dty[c] - dty[a], dtz[c] - dtz[a]
+    local dnz = ux * vy - uy * vx
+    if dnz > 0 then
+      -- light from the undisplaced face so the glitch doesn't strobe
+      local cux, cuy, cuz = ctx_[b] - ctx_[a], cty_[b] - cty_[a], ctz_[b] - ctz_[a]
+      local cvx, cvy, cvz = ctx_[c] - ctx_[a], cty_[c] - cty_[a], ctz_[c] - ctz_[a]
+      local nx = cuy * cvz - cuz * cvy
+      local ny = cuz * cvx - cux * cvz
+      local nz = cux * cvy - cuy * cvx
       local nl = sqrt(nx * nx + ny * ny + nz * nz)
       if nl > 0 then
-        local t = (nx * lx + ny * ly + nz * lz) / nl * 0.5 + 0.5
+        local t = max(0, (nx * lx + ny * ly + nz * lz) / nl) * SCALE_I
         n = n + 1
         order[n] = i
-        keyz[i] = tz[a] + tz[b] + tz[c]
+        keyz[i] = dtz[a] + dtz[b] + dtz[c]
         bands[i] = band_of(t)
       end
     end
@@ -146,9 +172,9 @@ function M.render(model, grid, w, h, rx, ry, rz, bob)
     local a, b, c = f[1], f[2], f[3]
     fill(
       grid, w, h,
-      tx[a] * sw + ox, oy - ty[a] * sh,
-      tx[b] * sw + ox, oy - ty[b] * sh,
-      tx[c] * sw + ox, oy - ty[c] * sh,
+      dtx[a] * sw + ox, oy - dty[a] * sh,
+      dtx[b] * sw + ox, oy - dty[b] * sh,
+      dtx[c] * sw + ox, oy - dty[c] * sh,
       bands[order[k]]
     )
   end
