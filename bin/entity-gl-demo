@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# build + stream the toon entity into the current kitty window
+# usage: bin/entity-gl-demo [model.obj] [seconds]
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+
+if [ -z "${KITTY_WINDOW_ID:-}" ]; then
+  echo "entity-gl-demo: run me inside kitty" >&2
+  exit 1
+fi
+
+cmake -B "$ROOT/native/build" -DCMAKE_BUILD_TYPE=Release "$ROOT/native" >/dev/null
+cmake --build "$ROOT/native/build" >/dev/null
+
+exec "$ROOT/native/build/entity_gl" --kitty "${1:-$ROOT/assets/spiky.obj}" "${2:-8}" 24
