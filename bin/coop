@@ -73,6 +73,35 @@ rpc() {
   echo
 }
 
+# collapse runs of buffer_changed for the same file into one merged-range
+# line, so a long editing stretch doesn't land as hundreds of events
+coalesce_events() {
+  awk '
+    function flush() {
+      if (n == 1) print saved
+      else if (n > 1) printf "{\"type\":\"buffer_changed\",\"file\":\"%s\",\"first_line\":%d,\"last_line\":%d,\"coalesced\":%d}\n", f, fl, ll, n
+      n = 0
+    }
+    {
+      if ($0 ~ /"type":"buffer_changed"/ && $0 ~ /"first_line":/ && match($0, /"file":"[^"]*"/)) {
+        file = substr($0, RSTART + 8, RLENGTH - 9)
+        match($0, /"first_line":[0-9]+/); a = substr($0, RSTART + 13, RLENGTH - 13) + 0
+        match($0, /"last_line":[0-9]+/);  b = substr($0, RSTART + 12, RLENGTH - 12) + 0
+        if (n > 0 && file == f) {
+          if (a < fl) fl = a
+          if (b > ll) ll = b
+          n++
+        } else {
+          flush(); f = file; fl = a; ll = b; n = 1; saved = $0
+        }
+      } else {
+        flush(); print
+      }
+    }
+    END { flush() }
+  '
+}
+
 ensure_nl() {  # guarantee body ends with exactly the newline it needs
   local body
   body=$(cat; printf x); body=${body%x}
@@ -224,7 +253,7 @@ case "$cmd" in
       if [ "$size" -gt "$cur" ]; then
         new=$(tail -c +"$((cur + 1))" "$ep")
         if [ -z "$filter_re" ] || printf '%s\n' "$new" | grep -qE "$filter_re"; then
-          printf '%s\n' "$new"
+          printf '%s\n' "$new" | coalesce_events
           printf '%s' "$size" > "$cur_file"
           exit 0
         fi

@@ -44,6 +44,12 @@ M.defaults = {
   -- 'auto': claude's auto permission mode + coop CLI always allowed
   -- 'off':  normal prompting (only sane with the box visible)
   claude_auto = 'auto',
+  -- pairing turns are small edits; low effort keeps thinking short.
+  -- false = inherit the user's saved default
+  claude_effort = 'low',
+  -- compact early: all coop state lives outside the chat, so a small
+  -- context window costs nothing and keeps turns fast. false = CLI default
+  claude_autocompact = '100k',
   -- extra argv for the claude CLI, yours to fill in setup()
   claude_flags = {},
   comment_tag = '@claude',

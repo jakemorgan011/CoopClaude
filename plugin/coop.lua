@@ -66,18 +66,41 @@ local AUTO_FLAGS = {
   auto = { '--permission-mode', 'auto', '--allowedTools', 'Bash(coop:*)' },
 }
 
+local function read_protocol()
+  local f = io.open(plugin_root() .. '/PROTOCOL.md')
+  if not f then
+    return nil
+  end
+  local text = f:read('*a')
+  f:close()
+  return text
+end
+
 local function claude_argv(fargs, bang)
   local cfg = require('coop.config').get()
   local argv = { 'claude' }
+  local protocol = read_protocol()
   if #fargs > 0 then
     vim.list_extend(argv, fargs)
   elseif not bang then
-    argv[#argv + 1] = 'Run `coop brief` and follow those instructions exactly, '
-      .. 'especially chat discipline: no greeting, no narration, work silently. '
-      .. 'Check `coop status` and start the pairing loop.'
+    argv[#argv + 1] = protocol
+        and 'Follow the coop pairing protocol in your system prompt. '
+          .. 'Check `coop status` and start the loop.'
+      or 'Run `coop brief` and follow those instructions exactly. '
+        .. 'Check `coop status` and start the pairing loop.'
   end
   -- flags AFTER the prompt: --allowedTools is variadic and eats
   -- any bare argument that follows it
+  if protocol then
+    vim.list_extend(argv, { '--append-system-prompt', protocol })
+  end
+  if cfg.claude_effort then
+    vim.list_extend(argv, { '--effort', cfg.claude_effort })
+  end
+  if cfg.claude_autocompact then
+    vim.list_extend(argv, { '--autocompact', cfg.claude_autocompact })
+  end
+  -- user flags last so they win over the defaults above
   vim.list_extend(argv, cfg.claude_flags or {})
   vim.list_extend(argv, AUTO_FLAGS[cfg.claude_auto] or {})
   return argv

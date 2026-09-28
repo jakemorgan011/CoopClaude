@@ -145,6 +145,15 @@ While you code, the agent sits in `coop wait --for comment_added,...,summon`
 leave an `@claude` comment, `:CoopSummon` it, a conflict needs attention, or
 a ~10 min heartbeat fires. On wake it catches up from the event backlog with
 ranged reads (`coop buffer --range A,B`) instead of re-reading whole files.
+Long editing stretches get coalesced on delivery — a run of buffer_changed
+events collapses to one merged-range line.
+
+The session itself launches lean: the protocol rides in as a system prompt
+(no `coop brief` round-trip), `--effort low` keeps thinking short for what
+are mostly small edits (`claude_effort` to change, `false` to inherit your
+saved default), and `--autocompact 100k` caps the context window — safe
+because all coop state lives outside the chat (`claude_autocompact = false`
+for the CLI default).
 
 Deep session, fat context? `/clear` in the Claude pane and tell it to run
 `coop resume` — protocol, status, and open comments come back in one command.

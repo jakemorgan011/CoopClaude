@@ -136,6 +136,18 @@ echo "-- user edit -> buffer_changed event"
 nvim --server "$SOCK" --remote-expr "setbufline(bufnr('sample.lua'), 1, 'local M = {} -- module table')" >/dev/null
 wait_for 10 '"type":"buffer_changed"' && ok "buffer_changed event" || bad "buffer_changed: $EV"
 
+echo "-- coalesced buffer_changed delivery"
+"$COOP" skip
+nvim --server "$SOCK" --remote-expr "setbufline(bufnr('sample.lua'), 2, '-- scratch a')" >/dev/null
+sleep 1.2
+nvim --server "$SOCK" --remote-expr "setbufline(bufnr('sample.lua'), 2, '-- scratch b')" >/dev/null
+sleep 1.2
+OUT=$("$COOP" wait -t 5)
+N=$(echo "$OUT" | grep -c '"type":"buffer_changed"')
+[ "$N" = "1" ] && ok "event run merges to one line" || bad "coalesce count $N: $OUT"
+echo "$OUT" | grep -q '"coalesced":2' && ok "coalesced count present" || bad "coalesced field: $OUT"
+echo "$OUT" | grep -q '"first_line":2' && ok "merged range kept" || bad "merged range: $OUT"
+
 echo "-- wait --for filter + summon"
 "$COOP" skip
 nvim --server "$SOCK" --remote-expr "setbufline(bufnr('sample.lua'), 2, '-- edited while claude idles')" >/dev/null
@@ -210,7 +222,7 @@ for _ in $(seq 1 20); do
 done
 [ "$EN" = "site" ] && ok "entity pops to comment site" || bad "entity did not pop: $EN"
 WB=$(nvim --server "$SOCK" --remote-expr "getwinvar(v:lua.require'coop.entity'.win(), '&winblend')")
-[ "$WB" = "80" ] && ok "entity ghosts over the work site" || bad "site winblend: $WB"
+[ "$WB" = "99" ] && ok "entity ghosts over the work site" || bad "site winblend: $WB"
 SL=$(nvim --server "$SOCK" --remote-expr "string(v:lua.require'coop.entity'.sliding())")
 echo "$SL" | grep -qi 'true' && ok "entity slides to the site" || bad "no slide in flight: $SL"
 sleep 2

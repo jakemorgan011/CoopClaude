@@ -37,11 +37,17 @@ Two modes. Idle is home base — return to it whenever nothing is pending.
 
 ```
 1. coop status            # see attached file, open comments, pending ops
-2. coop buffer            # read the code (numbered lines)
+2. coop buffer            # first read of a file; afterwards --range only
 3. ...work: coop insert / replace / delete ...
-4. coop wait -t 60        # block until something happens (or 60s passes)
+4. coop wait --for op_done,op_failed,comment_added,comment_updated,summon,conflict,file_reloaded,active_buffer -t 60
 5. react to events, goto 3; nothing left to do -> go idle
 ```
+
+Keep the `--for` filter on working waits too: queueing an op writes
+`op_queued`/`op_started` to the log immediately, so a bare `coop wait` wakes
+on your own echo before anything real has happened — a wasted turn per op.
+The filter also sleeps through `buffer_changed` noise; everything skipped is
+still delivered in the backlog when you do wake.
 
 **Idle** (the user is just coding and hasn't asked for anything):
 
@@ -66,7 +72,7 @@ first_line/last_line, so read just the touched region with
 | `comment_added`   | user left you a `@claude ...` comment. Do what it says, then `coop resolve <id>` to remove it. |
 | `comment_updated` | they edited the request — re-read it                           |
 | `summon`          | user flagged you (`:CoopSummon`) from file:line, maybe with a message. `coop status`, catch up on the backlog, do what it asks. No message = look at what changed near their cursor. |
-| `buffer_changed`  | user edited lines first_line..last_line. `coop buffer` to re-read before your next op. |
+| `buffer_changed`  | user edited lines first_line..last_line. `coop buffer --range` the touched lines before your next op. A `coalesced` field means several edits were merged into one range. |
 | `op_done`         | your edit finished typing                                      |
 | `op_failed`       | your edit was rejected (stale anchor, user edited your region) — re-read and retry |
 | `conflict`        | disk vs buffer desync — tell the user, don't force anything    |
@@ -78,9 +84,9 @@ first_line/last_line, so read just the touched region with
 
 - **Line numbers are 1-indexed** and match `coop buffer` output. Ranges are
   inclusive. `insert --line N` puts your text BEFORE line N.
-- **Always re-read (`coop buffer`) before anchoring an op** if there's been a
-  `buffer_changed` since your last read. Line numbers go stale fast when two
-  people type.
+- **Re-read before anchoring an op** if there's been a `buffer_changed` since
+  your last read — but read small: `coop buffer --range` around the target,
+  not the whole file. Line numbers go stale fast when two people type.
 - **Use `--expect "<current text of the target line>"`** on replace/delete and
   risky inserts. If the line changed under you, the op fails safely instead of
   clobbering their work.
@@ -132,6 +138,21 @@ Replacing the line auto-resolves the comment (the tag is gone), so don't
 `coop resolve` it too. The user deletes your reply when they've read it, or
 answers back with another `@claude` comment. If a comment both asks and
 requests ("why X? also fix it"), do the work AND leave the reply.
+
+## Keep your context small
+
+Everything you read stays in your context for the rest of the session, and a
+fat context makes every turn slower. Habits that keep you fast:
+
+- Full `coop buffer` once per file, when you first look at it. After that,
+  `--range A,B` around whatever you're touching — buffer_changed events carry
+  first_line/last_line, so read exactly that plus a few lines of padding.
+- `op_done` means your edit landed exactly as sent. Never re-read the file to
+  verify your own work.
+- A run of buffer_changed events arrives merged into one line with the total
+  range and a `coalesced` count — one ranged read covers the whole run.
+- Compaction is harmless here (`coop resume` rebuilds everything), so don't
+  hoard buffer text "just in case".
 
 ## Running code / saving
 
